@@ -26,7 +26,7 @@ in
 
   ## The attribute to build from the local sources, with the overlays of
   ## .nix/coq-overlays
-  attribute = "vo-checker";
+  attribute = "metarocq-vo-checker";
 
   no-rocq-yet = true;
 
