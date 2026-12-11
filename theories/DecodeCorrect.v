@@ -321,7 +321,7 @@ Section Sound.
   Hint Resolve dec_constructor_sound : sound.
 
   Lemma dec_level_sound : osound enc_level (dec_level h fuel).
-  Proof. intros d x D; unfold dec_level in D; crush; finish. Qed.
+  Proof. intros d x D; unfold dec_level, dec_raw_level in D; crush; finish. Qed.
   Hint Resolve dec_level_sound : sound.
 
   Lemma dec_universe_sound : osound enc_universe (dec_universe h fuel).
@@ -404,6 +404,26 @@ Section Sound.
   Lemma dec_cast_kind_sound : osound enc_cast_kind dec_cast_kind.
   Proof. intros d x D. unfold dec_cast_kind in D. enum3 D. Qed.
   Hint Resolve dec_cast_kind_sound : sound.
+
+  Lemma lt5 i : (to_Z i < 5)%Z -> i = 0 \/ i = 1 \/ i = 2 \/ i = 3 \/ i = 4.
+  Proof.
+    intros L. generalize (to_Z_bounded i). intros B.
+    destruct (Z.eq_dec (to_Z i) 0) as [E0|E0]; [left; apply to_Z_inj; exact E0|].
+    destruct (Z.eq_dec (to_Z i) 1) as [E1|E1]; [right; left; apply to_Z_inj; exact E1|].
+    destruct (Z.eq_dec (to_Z i) 2) as [E2|E2]; [right; right; left; apply to_Z_inj; exact E2|].
+    destruct (Z.eq_dec (to_Z i) 3) as [E3|E3];
+      [right; right; right; left; apply to_Z_inj; exact E3|].
+    right; right; right; right. apply to_Z_inj. change (to_Z 4) with 4%Z. lia.
+  Qed.
+
+  Lemma dec_case_style_sound : osound enc_case_style dec_case_style.
+  Proof.
+    intros d x D. unfold dec_case_style in D.
+    destruct (dec_enum 5 d) eqn:E; try discriminate.
+    apply dec_enum_spec in E as [-> L]. injection D as <-.
+    destruct (lt5 _ L) as [-> | [-> | [-> | [-> | ->]]]]; constructor.
+  Qed.
+  Hint Resolve dec_case_style_sound : sound.
 
   Lemma dec_case_info_sound : osound enc_case_info (dec_case_info h fuel).
   Proof. intros d x D; unfold dec_case_info in D; crush; finish. Qed.
@@ -845,7 +865,20 @@ Section Sound.
   Proof. intros d x D; unfold dec_universes in D; destruct d; crush; finish. Qed.
   Hint Resolve dec_universes_sound : sound.
 
-  Lemma dec_typing_flags_sound : osound enc_typing_flags (dec_typing_flags h).
+  Lemma dec_conv_level_sound : osound enc_conv_level (dec_conv_level h).
+  Proof. intros d x D; unfold dec_conv_level in D; crush; finish. Qed.
+  Hint Resolve dec_conv_level_sound : sound.
+
+  Lemma dec_pred_sound {A} (enc : A -> oval) f :
+    osound enc f -> osound (enc_pred enc) (dec_pred h fuel f).
+  Proof. intros S. apply dec_pair_sound; auto with sound. Qed.
+  Hint Resolve dec_pred_sound : sound.
+
+  Lemma dec_oracle_sound : osound enc_oracle (dec_oracle h fuel).
+  Proof. intros d x D; unfold dec_oracle in D; crush; finish. Qed.
+  Hint Resolve dec_oracle_sound : sound.
+
+  Lemma dec_typing_flags_sound : osound enc_typing_flags (dec_typing_flags h fuel).
   Proof. intros d x D; unfold dec_typing_flags in D; crush; finish. Qed.
   Hint Resolve dec_typing_flags_sound : sound.
 

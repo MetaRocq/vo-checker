@@ -773,63 +773,15 @@ End Declarations.
     hash map. The hashes are those of Rocq's [Names] (clib/cString.ml, clib/hashset.ml,
     kernel/names.ml), computed in the same arithmetic modulo 2^63. *)
 
-(** [CString.hash]: [h * 19 + c] for each character [c], from the first one, i.e. the
-    hash [H k] of the first [k] characters of [s] is [H (k - 1) * 19 + s.[k - 1]]. It is
-    a well-founded recursion on [k], whose proof of decrease is erased. The programs
-    compiled by CertiRocq inline [Fix] and [Fix_F] (CertiRocq Extract Inline): the
-    recursion is then a direct one, which allocates nothing (its depth is the length
-    of the string, that of a name). *)
-Lemma string_hash_decreases (k : int) :
-  PrimInt63.eqb k 0%uint63 = false ->
-  Z.to_nat (Uint63.to_Z (PrimInt63.sub k 1%uint63)) < Z.to_nat (Uint63.to_Z k).
-Proof.
-  intros E. apply Uint63.eqb_false_spec in E.
-  assert (Uint63.to_Z k <> 0%Z) by (intros H; apply E, Uint63.to_Z_inj; exact H).
-  rewrite Uint63Axioms.sub_spec, Uint63.to_Z_1, Z.mod_small by (generalize (Uint63.to_Z_bounded k); lia).
-  generalize (Uint63.to_Z_bounded k). lia.
-Qed.
-
-Definition string_hash_body (s : PrimString.string) (k : int)
-  (rec : forall k', ltof int (fun k => Z.to_nat (Uint63.to_Z k)) k' k -> int) : int :=
-  match PrimInt63.eqb k 0%uint63 as b return PrimInt63.eqb k 0%uint63 = b -> int with
-  | true => fun _ => 0%uint63
-  | false => fun E =>
-    let k' := PrimInt63.sub k 1%uint63 in
-    PrimInt63.add (PrimInt63.mul (rec k' (string_hash_decreases k E)) 19%uint63)
-      (PrimString.get s k')
-  end eq_refl.
-
-Definition string_hash (s : PrimString.string) : int :=
-  Fix (well_founded_ltof int (fun k => Z.to_nat (Uint63.to_Z k))) (fun _ => int)
-    (string_hash_body s) (PrimString.length s).
-
-(** [Hashset.Combine.combine] and [combinesmall] *)
-Definition hash_combine (x y : int) : int := PrimInt63.add (PrimInt63.mul x 65599%uint63) y.
-Definition hash_combinesmall (x y : int) : int := PrimInt63.add (PrimInt63.mul 7%uint63 x) y.
-
-(** [DirPath.hash]: from the innermost identifier *)
-Fixpoint dirpath_hash_aux (dp : K.dirpath) (h : int) : int :=
-  match dp with
-  | [] => h
-  | id :: dp => dirpath_hash_aux dp (hash_combine (string_hash id) h)
-  end.
-
-(** [MBId.hash], where [Int.hash i] is [i land 0x3FFFFFFF] *)
-Definition uid_hash (u : K.uid) : int :=
-  hash_combine (PrimInt63.land (K.uid_int u) 1073741823%uint63)
-    (hash_combine (string_hash (K.uid_id u)) (dirpath_hash_aux (K.uid_dp u) 0%uint63)).
-
-Fixpoint modpath_hash (mp : K.modpath) : int :=
-  match mp with
-  | K.MPfile dp => hash_combinesmall 1%uint63 (dirpath_hash_aux dp 0%uint63)
-  | K.MPbound u => hash_combinesmall 2%uint63 (uid_hash u)
-  | K.MPdot mp l => hash_combinesmall 3%uint63 (hash_combine (modpath_hash mp) (string_hash l))
-  end.
-
-(** [KerName.hash], the hash that [KerName.make] caches in the name *)
-Definition kername_hash (kn : K.kername) : int :=
-  PrimInt63.land (hash_combine (modpath_hash (K.kn_modpath kn)) (string_hash (K.kn_label kn)))
-    1073741823%uint63.
+(** The hashes of names ([CString.hash], [KerName.hash], ...) are in Kernel.v, which
+    computes those that the kernel caches in names. *)
+Notation string_hash := K.string_hash (only parsing).
+Notation hash_combine := K.hash_combine (only parsing).
+Notation hash_combinesmall := K.hash_combinesmall (only parsing).
+Notation dirpath_hash_aux := K.dirpath_hash_aux (only parsing).
+Notation uid_hash := K.uid_hash (only parsing).
+Notation modpath_hash := K.modpath_hash (only parsing).
+Notation kername_hash := K.kername_hash (only parsing).
 
 (** [String.compare], [DirPath.compare], [MBId.compare] and [ModPath.compare]. The
     integers of bound module identifiers are counters, nonnegative: [Int.compare]
@@ -1052,7 +1004,8 @@ Definition expand_constr (ei : K.expand_info) (ctx : K.named_context) (c : K.con
         match find_mind (fst (K.ci_ind ci)) with
         | Some (ri, au) =>
           let ci := {| K.ci_ind := K.ci_ind ci; K.ci_npar := PrimInt63.add (K.ci_npar ci) (nri ri);
-                       K.ci_cstr_ndecls := K.ci_cstr_ndecls ci; K.ci_cstr_nargs := K.ci_cstr_nargs ci |} in
+                       K.ci_cstr_ndecls := K.ci_cstr_ndecls ci; K.ci_cstr_nargs := K.ci_cstr_nargs ci;
+                       K.ci_style := K.ci_style ci |} in
           map_with_binders succ (substrec fuel) k
             (K.Case ci (append_instance au u) (make_inst k ri ++ pms) p r iv t brs)
         | None => map_with_binders succ (substrec fuel) k c
@@ -1210,7 +1163,8 @@ Definition map_kn (fmind : K.mutind -> K.mutind) (fconst : K.constant -> K.insta
         K.Proj (p, b) r (map fuel tt t)
       | K.Case ci u pms p r iv t brs =>
         let ci := {| K.ci_ind := (fmind (fst (K.ci_ind ci)), snd (K.ci_ind ci)); K.ci_npar := K.ci_npar ci;
-                     K.ci_cstr_ndecls := K.ci_cstr_ndecls ci; K.ci_cstr_nargs := K.ci_cstr_nargs ci |} in
+                     K.ci_cstr_ndecls := K.ci_cstr_ndecls ci; K.ci_cstr_nargs := K.ci_cstr_nargs ci;
+                       K.ci_style := K.ci_style ci |} in
         map_with_binders id (map fuel) tt (K.Case ci u pms p r iv t brs)
       | c => map_with_binders id (map fuel) tt c
       end

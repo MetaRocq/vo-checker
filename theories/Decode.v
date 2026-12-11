@@ -249,9 +249,10 @@ Section Decode.
   Definition dec_kername (d : data) : option kername :=
     let? fs := fields 0 d in
     match fs with
-    | [mp; l; _] =>
-      let? mp := dec_modpath mp in let? l := dec_id l in
-      Some {| kn_modpath := mp; kn_label := l |}
+    | [mp; l; hash] =>
+      let? mp := dec_modpath mp in let? l := dec_id l in let? hash := dec_int hash in
+      let kn := {| kn_modpath := mp; kn_label := l |} in
+      if hash =? kername_hash kn then Some kn else None
     | _ => None
     end.
 
@@ -270,10 +271,7 @@ Section Decode.
 
   (** ** Universes and sorts *)
 
-  Definition dec_level (d : data) : option level :=
-    let? fs := fields 0 d in
-    match fs with
-    | [_; raw] =>
+  Definition dec_raw_level (raw : data) : option level :=
       match raw with
       | DInt i => if i =? 0 then Some LSet else None
       | _ =>
@@ -292,7 +290,15 @@ Section Decode.
           else None
         | _ => None
         end
-      end
+      end.
+
+  (** A level, whose cached hash is the one it has *)
+  Definition dec_level (d : data) : option level :=
+    let? fs := fields 0 d in
+    match fs with
+    | [hash; raw] =>
+      let? hash := dec_int hash in let? l := dec_raw_level raw in
+      if hash =? level_hash l then Some l else None
     | _ => None
     end.
 
@@ -398,14 +404,21 @@ Section Decode.
     let? i := dec_enum 3 d in
     Some (if i =? 0 then VMcast else if i =? 1 then NATIVEcast else DEFAULTcast).
 
+  Definition dec_case_style (d : data) : option case_style :=
+    let? i := dec_enum 5 d in
+    Some (if i =? 0 then LetStyle else if i =? 1 then IfStyle
+          else if i =? 2 then LetPatternStyle else if i =? 3 then MatchStyle
+          else RegularStyle).
+
   Definition dec_case_info (d : data) : option case_info :=
     let? fs := fields 0 d in
     match fs with
-    | [ind; npar; ndecls; nargs; _] =>
+    | [ind; npar; ndecls; nargs; pp] =>
       let? ind := dec_inductive ind in let? npar := dec_int npar in
       let? ndecls := dec_array dec_int ndecls in let? nargs := dec_array dec_int nargs in
+      let? style := match fields 0 pp with Some [s] => dec_case_style s | _ => None end in
       Some {| ci_ind := ind; ci_npar := npar; ci_cstr_ndecls := ndecls;
-              ci_cstr_nargs := nargs |}
+              ci_cstr_nargs := nargs; ci_style := style |}
     | _ => None
     end.
 
@@ -796,15 +809,43 @@ Section Decode.
       end
     end.
 
+  (** *** The oracle of conversion *)
+
+  Definition dec_conv_level (d : data) : option conv_level :=
+    match d with
+    | DInt i => if i =? 0 then Some Expand else if i =? 1 then Some Opaque else None
+    | _ => match tuple 1 d with
+           | Some [n] => let? n := dec_int n in Some (Level n)
+           | _ => None
+           end
+    end.
+
+  Definition dec_pred {A} (f : data -> option A) : data -> option (pred A) :=
+    dec_pair dec_bool (dec_set f fuel).
+
+  Definition dec_oracle (d : data) : option oracle :=
+    match tuple 6 d with
+    | Some [vo; co; po; vt; ct; pt] =>
+      let? vo := dec_map dec_id dec_conv_level fuel vo in
+      let? co := dec_hmap dec_kerpair dec_conv_level co in
+      let? po := dec_hmap dec_projection_repr dec_conv_level po in
+      let? vt := dec_pred dec_id vt in
+      let? ct := dec_pred dec_kerpair ct in
+      let? pt := dec_pred dec_projection_repr pt in
+      Some {| var_opacity := vo; cst_opacity := co; prj_opacity := po;
+              var_trstate := vt; cst_trstate := ct; prj_trstate := pt |}
+    | _ => None
+    end.
+
   Definition dec_typing_flags (d : data) : option typing_flags :=
     match tuple 11 d with
-    | Some [a; b; c; _; e; f; g; i; j; k; l] =>
+    | Some [a; b; c; o; e; f; g; i; j; k; l] =>
       let? a := dec_bool a in let? b := dec_bool b in let? c := dec_bool c in
-      let? e := dec_bool e in let? f := dec_bool f in let? g := dec_bool g in
+      let? o := dec_oracle o in let? e := dec_bool e in let? f := dec_bool f in let? g := dec_bool g in
       let? i := dec_bool i in let? j := dec_bool j in let? k := dec_bool k in
       let? l := dec_bool l in
       Some {| check_guarded := a; check_positive := b; check_universes := c;
-              share_reduction := e; enable_VM := f; enable_native_compiler := g;
+              conv_oracle := o; share_reduction := e; enable_VM := f; enable_native_compiler := g;
               indices_matter := i; impredicative_set := j; sprop_allowed := k;
               allow_uip := l |}
     | _ => None

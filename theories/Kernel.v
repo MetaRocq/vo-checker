@@ -8,7 +8,7 @@
 
     The names of the types and constructors are those of the kernel. *)
 
-From Stdlib Require Import ZArith List Uint63 PrimString.
+From Stdlib Require Import ZArith Lia List Uint63 PrimString Wf_nat.
 From CertiRocq.VoReader Require Import OValue.
 Import ListNotations.
 
@@ -70,11 +70,75 @@ Fixpoint enc_modpath (mp : modpath) : oval :=
   | MPdot mp l => VBlock 2 [enc_modpath mp; enc_id l]
   end.
 
-(** The hash cached in kernel names is not kept. *)
 Record kername := { kn_modpath : modpath; kn_label : id }.
 
+(** *** The hashes of names
+
+    The hashes of Rocq's [Names] (clib/cString.ml, clib/hashset.ml, kernel/names.ml),
+    computed in the same arithmetic modulo 2^63: kernel names and levels cache theirs,
+    which are computed from the rest of them. *)
+
+(** [CString.hash]: [h * 19 + c] for each character [c], from the first one, i.e. the
+    hash [H k] of the first [k] characters of [s] is [H (k - 1) * 19 + s.[k - 1]]. It is
+    a well-founded recursion on [k], whose proof of decrease is erased. The programs
+    compiled by CertiRocq inline [Fix] and [Fix_F] (CertiRocq Extract Inline): the
+    recursion is then a direct one, which allocates nothing (its depth is the length
+    of the string, that of a name). *)
+Lemma string_hash_decreases (k : int) :
+  PrimInt63.eqb k 0%uint63 = false ->
+  Z.to_nat (Uint63.to_Z (PrimInt63.sub k 1%uint63)) < Z.to_nat (Uint63.to_Z k).
+Proof.
+  intros E. apply Uint63.eqb_false_spec in E.
+  assert (Uint63.to_Z k <> 0%Z) by (intros H; apply E, Uint63.to_Z_inj; exact H).
+  rewrite Uint63Axioms.sub_spec, Uint63.to_Z_1, Z.mod_small by (generalize (Uint63.to_Z_bounded k); lia).
+  generalize (Uint63.to_Z_bounded k). lia.
+Qed.
+
+Definition string_hash_body (s : PrimString.string) (k : int)
+  (rec : forall k', ltof int (fun k => Z.to_nat (Uint63.to_Z k)) k' k -> int) : int :=
+  match PrimInt63.eqb k 0%uint63 as b return PrimInt63.eqb k 0%uint63 = b -> int with
+  | true => fun _ => 0%uint63
+  | false => fun E =>
+    let k' := PrimInt63.sub k 1%uint63 in
+    PrimInt63.add (PrimInt63.mul (rec k' (string_hash_decreases k E)) 19%uint63)
+      (PrimString.get s k')
+  end eq_refl.
+
+Definition string_hash (s : PrimString.string) : int :=
+  Fix (well_founded_ltof int (fun k => Z.to_nat (Uint63.to_Z k))) (fun _ => int)
+    (string_hash_body s) (PrimString.length s).
+
+(** [Hashset.Combine.combine] and [combinesmall] *)
+Definition hash_combine (x y : int) : int := PrimInt63.add (PrimInt63.mul x 65599%uint63) y.
+Definition hash_combinesmall (x y : int) : int := PrimInt63.add (PrimInt63.mul 7%uint63 x) y.
+
+(** [DirPath.hash]: from the innermost identifier *)
+Fixpoint dirpath_hash_aux (dp : dirpath) (h : int) : int :=
+  match dp with
+  | [] => h
+  | id :: dp => dirpath_hash_aux dp (hash_combine (string_hash id) h)
+  end.
+
+(** [MBId.hash], where [Int.hash i] is [i land 0x3FFFFFFF] *)
+Definition uid_hash (u : uid) : int :=
+  hash_combine (PrimInt63.land (uid_int u) 1073741823%uint63)
+    (hash_combine (string_hash (uid_id u)) (dirpath_hash_aux (uid_dp u) 0%uint63)).
+
+Fixpoint modpath_hash (mp : modpath) : int :=
+  match mp with
+  | MPfile dp => hash_combinesmall 1%uint63 (dirpath_hash_aux dp 0%uint63)
+  | MPbound u => hash_combinesmall 2%uint63 (uid_hash u)
+  | MPdot mp l => hash_combinesmall 3%uint63 (hash_combine (modpath_hash mp) (string_hash l))
+  end.
+
+(** [KerName.hash], the hash that [KerName.make] caches in the name *)
+Definition kername_hash (kn : kername) : int :=
+  PrimInt63.land (hash_combine (modpath_hash (kn_modpath kn)) (string_hash (kn_label kn)))
+    1073741823%uint63.
+
+(** The hash cached in a kernel name is computed. *)
 Definition enc_kername (kn : kername) : oval :=
-  VBlock 0 [enc_modpath (kn_modpath kn); enc_id (kn_label kn); VAny].
+  VBlock 0 [enc_modpath (kn_modpath kn); enc_id (kn_label kn); VInt (kername_hash kn)].
 
 (** The names of constants and of mutual inductive types: a user name and a canonical
     name, which are the same in [KSame]. *)
@@ -98,14 +162,24 @@ Definition enc_constructor : constructor -> oval := enc_pair enc_inductive enc_i
 
 (** ** Universes and sorts (kernel/univ.ml, kernel/sorts.ml) *)
 
-(** The hash cached in levels is not kept. *)
 Inductive level :=
 | LSet
 | LGlobal (library : dirpath) (process : string) (uid : int)
 | LVar (n : int).
 
+(** [RawLevel.hash], which [Level.make] caches in the level, where [UGlobal.hash] is
+    [combine3 uid (String.hash process) (DirPath.hash library)] *)
+Definition level_hash (l : level) : int :=
+  match l with
+  | LSet => hash_combinesmall 1 2
+  | LVar n => hash_combinesmall 2 n
+  | LGlobal dp p u =>
+    hash_combinesmall 3 (hash_combine u (hash_combine (string_hash p) (dirpath_hash_aux dp 0)))
+  end.
+
+(** The hash cached in a level is computed. *)
 Definition enc_level (l : level) : oval :=
-  VBlock 0 [VAny;
+  VBlock 0 [VInt (level_hash l);
     match l with
     | LSet => VInt 0
     | LGlobal dp s n => VBlock 0 [VBlock 0 [enc_dirpath dp; enc_string s; enc_int n]]
@@ -208,17 +282,26 @@ Inductive cast_kind := VMcast | NATIVEcast | DEFAULTcast.
 Definition enc_cast_kind (k : cast_kind) : oval :=
   VInt (match k with VMcast => 0 | NATIVEcast => 1 | DEFAULTcast => 2 end).
 
-(** The printing information is not kept. *)
+(** How a match is printed (Constr.case_printing, whose only field is the style) *)
+Inductive case_style := LetStyle | IfStyle | LetPatternStyle | MatchStyle | RegularStyle.
+
+Definition enc_case_style (s : case_style) : oval :=
+  VInt (match s with
+        | LetStyle => 0 | IfStyle => 1 | LetPatternStyle => 2 | MatchStyle => 3
+        | RegularStyle => 4
+        end).
+
 Record case_info := {
   ci_ind : inductive;
   ci_npar : int;
   ci_cstr_ndecls : list int;
-  ci_cstr_nargs : list int }.
+  ci_cstr_nargs : list int;
+  ci_style : case_style }.
 
 Definition enc_case_info (ci : case_info) : oval :=
   VBlock 0 [enc_inductive (ci_ind ci); enc_int (ci_npar ci);
             enc_array enc_int (ci_cstr_ndecls ci); enc_array enc_int (ci_cstr_nargs ci);
-            VAny].
+            VBlock 0 [enc_case_style (ci_style ci)]].
 
 Record projection_repr := {
   proj_ind : inductive;
@@ -446,11 +529,39 @@ Inductive universes := Monomorphic | Polymorphic (ctx : abstract_context).
 Definition enc_universes (u : universes) : oval :=
   match u with Monomorphic => VInt 0 | Polymorphic c => VBlock 0 [enc_abstract_context c] end.
 
-(** The oracle of conversion is not kept. *)
+(** The oracle of conversion (kernel/conv_oracle.ml): the level of each variable, constant
+    and projection that has one, and the transparency of each *)
+Inductive conv_level := Expand | Level (n : int) | Opaque.
+
+Definition enc_conv_level (l : conv_level) : oval :=
+  match l with Expand => VInt 0 | Opaque => VInt 1 | Level n => VBlock 0 [enc_int n] end.
+
+(** The predicates (Predicate.Make): [(true, s)] holds of the elements not in [s],
+    [(false, s)] of those in [s] *)
+Definition pred (A : Type) : Type := bool * oset A.
+
+Definition enc_pred {A} (f : A -> oval) : pred A -> oval := enc_pair enc_bool (enc_set f).
+
+Record oracle := {
+  var_opacity : omap id conv_level;
+  cst_opacity : hmap constant conv_level;
+  prj_opacity : hmap projection_repr conv_level;
+  var_trstate : pred id;
+  cst_trstate : pred constant;
+  prj_trstate : pred projection_repr }.
+
+Definition enc_oracle (o : oracle) : oval :=
+  VBlock 0 [enc_map enc_id enc_conv_level (var_opacity o);
+            enc_hmap enc_kerpair enc_conv_level (cst_opacity o);
+            enc_hmap enc_projection_repr enc_conv_level (prj_opacity o);
+            enc_pred enc_id (var_trstate o); enc_pred enc_kerpair (cst_trstate o);
+            enc_pred enc_projection_repr (prj_trstate o)].
+
 Record typing_flags := {
   check_guarded : bool;
   check_positive : bool;
   check_universes : bool;
+  conv_oracle : oracle;
   share_reduction : bool;
   enable_VM : bool;
   enable_native_compiler : bool;
@@ -461,7 +572,8 @@ Record typing_flags := {
 
 Definition enc_typing_flags (f : typing_flags) : oval :=
   VBlock 0 [enc_bool (check_guarded f); enc_bool (check_positive f);
-            enc_bool (check_universes f); VAny; enc_bool (share_reduction f);
+            enc_bool (check_universes f); enc_oracle (conv_oracle f);
+            enc_bool (share_reduction f);
             enc_bool (enable_VM f); enc_bool (enable_native_compiler f);
             enc_bool (indices_matter f); enc_bool (impredicative_set f);
             enc_bool (sprop_allowed f); enc_bool (allow_uip f)].

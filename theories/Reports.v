@@ -20,7 +20,7 @@
 From Stdlib Require Import ZArith List Uint63 PrimString.
 From CertiRocq.VoReader Require Import IntMap Cursor Marshal VoFile VoWrite Schema Schemas Kernel Decode
   Hashes.
-From CertiRocq.VoReader Require Translate Library Libraries AstHash.
+From CertiRocq.VoReader Require Translate Library Libraries AstHash MD5.
 From MetaRocq.Utils Require bytestring.
 Import ListNotations.
 
@@ -153,10 +153,17 @@ Definition compare_line (c1 c2 : cursor) : string :=
   | Some i => "differs at byte " ++ dec i
   end.
 
+(* Whether the bytes written back are identical to the segment's, and whether their MD5
+   is the digest of the segment *)
 Definition report_rewritten_segment (file : cursor) (s : segment) : string :=
   seg_name s ++ ": " ++
   match rewrite_segment file s, segment_body file s with
-  | Some v, Some body => compare_line (of_chunks (vs_body v)) body
+  | Some v, Some body =>
+    compare_line (of_chunks (vs_body v)) body ++
+    match PrimString.compare (MD5.md5 (vs_body v)) (seg_hash s) with
+    | Datatypes.Eq => ", md5 matches"
+    | _ => ", md5 differs"
+    end
   | _, _ => "cannot be rewritten"
   end.
 
