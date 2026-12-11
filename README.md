@@ -77,6 +77,19 @@ or `--rewrite` (`-w`), and `--rewrite -o OUT`, after which it runs
 `cmp FILE.vo OUT`. It fails when a file cannot be read, parsed or decoded, or
 is not written back as it is.
 
+### Editing terms
+
+The terms of a .vo file can be edited and the file written out (not an option
+of the reader): a kernel term is translated to MetaRocq (`Translate.v`), changed
+there, and translated back (`Untranslate.v`, with the names, universes and case
+information of the original); its encoding replaces the old one in the heap of
+the library segment, whose objects are then renumbered for the writer
+(`Patch.v`); the segment is written with its MD5 digest (`MD5.v`), the other
+segments as they are (`VoWrite.v`). The file written keeps the name of the
+library, in another directory. `EtaVo.eta_vo` does so with the body of a
+definition, eta-expanded by MetaRocq (`EtaExpand.eta_expand`): Rocq loads the
+file written and `rocqchk` accepts it.
+
 ### The writer
 
 The writer of marshalled values (`MarshalWrite.v`) writes each object at its
