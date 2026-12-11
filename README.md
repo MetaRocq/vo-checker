@@ -1,4 +1,4 @@
-# vo-checker
+# Rocq .vo object files checker
 
 A verified reader and writer of Rocq's .vo files, their translation to
 MetaRocq, and vochk, which checks the translated libraries with MetaRocq's
