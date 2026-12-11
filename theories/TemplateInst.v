@@ -14,8 +14,8 @@ From Stdlib Require Import ZArith List Uint63.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Levels Sorts Universes Environment.
 From MetaRocq.Template Require Import Ast AstUtils LiftSubst UnivSubst Typing.
-From CertiRocq.VoReader Require Kernel Translate.
-From CertiRocq.VoReader Require Import Run Retyping.
+From MetaRocq.VoChecker Require Kernel Translate.
+From MetaRocq.VoChecker Require Import Run Retyping.
 Import ListNotations.
 
 Module K := Kernel.

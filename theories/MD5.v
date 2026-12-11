@@ -13,7 +13,7 @@
     against the digests of the segments of .vo files, which OCaml computed. *)
 
 From Stdlib Require Import List ZArith Lia Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run.
+From MetaRocq.VoChecker Require Import Run.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

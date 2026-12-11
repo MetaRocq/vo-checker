@@ -1,7 +1,7 @@
 (** * Correctness of the parser of marshalled values *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal.
 Import ListNotations.
 
 Local Open Scope Z_scope.

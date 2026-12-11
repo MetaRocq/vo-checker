@@ -10,7 +10,7 @@ From Stdlib Require Import ZArith List Uint63.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Levels Universes Environment.
 From MetaRocq.Template Require Import Ast.
-From CertiRocq.VoReader Require Kernel IntMap Translate TemplateInst.
+From MetaRocq.VoChecker Require Kernel IntMap Translate TemplateInst.
 Import ListNotations.
 
 Module K := Kernel.

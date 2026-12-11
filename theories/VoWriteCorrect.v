@@ -7,7 +7,7 @@
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
 From Stdlib Require PString.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal MarshalCorrect MarshalComplete
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal MarshalCorrect MarshalComplete
   VoFile MarshalWrite MarshalWriteCorrect VoWrite.
 Import ListNotations.
 

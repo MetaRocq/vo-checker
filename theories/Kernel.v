@@ -9,7 +9,7 @@
     The names of the types and constructors are those of the kernel. *)
 
 From Stdlib Require Import ZArith Lia List Uint63 PrimString Wf_nat.
-From CertiRocq.VoReader Require Import OValue.
+From MetaRocq.VoChecker Require Import OValue.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

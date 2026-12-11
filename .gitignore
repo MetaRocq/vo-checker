@@ -1,2 +1,5 @@
 build/
 .*.aux
+_build/
+*.install
+.nix/shell-env

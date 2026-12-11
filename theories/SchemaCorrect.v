@@ -6,7 +6,7 @@
     ([validate_parse_correct]). *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal MarshalCorrect Schema Schemas.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal MarshalCorrect Schema Schemas.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

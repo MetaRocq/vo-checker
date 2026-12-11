@@ -18,9 +18,9 @@
      [write_file], to compare with FILE.vo outside (cmp). *)
 
 From Stdlib Require Import ZArith List Uint63 PrimString.
-From CertiRocq.VoReader Require Import IntMap Cursor Marshal VoFile VoWrite Schema Schemas Kernel Decode
+From MetaRocq.VoChecker Require Import IntMap Cursor Marshal VoFile VoWrite Schema Schemas Kernel Decode
   Hashes.
-From CertiRocq.VoReader Require Translate Library Libraries AstHash MD5.
+From MetaRocq.VoChecker Require Translate Library Libraries AstHash MD5.
 From MetaRocq.Utils Require bytestring.
 Import ListNotations.
 

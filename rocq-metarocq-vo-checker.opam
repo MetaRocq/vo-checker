@@ -1,0 +1,20 @@
+opam-version: "2.0"
+version: "dev"
+maintainer: "matthieu.sozeau@inria.fr"
+homepage: "https://github.com/MetaRocq/vo-checker"
+dev-repo: "git+https://github.com/MetaRocq/vo-checker.git"
+bug-reports: "https://github.com/MetaRocq/vo-checker/issues"
+license: "MIT"
+synopsis: "A verified reader, writer and checker of Rocq's .vo files"
+description: """
+The reader and writer of Rocq's .vo files, proved correct, their translation to
+MetaRocq, and their check by MetaRocq's safe checker, with the programs voreader
+and vochk extracted to OCaml.
+"""
+authors: ["Matthieu Sozeau <matthieu.sozeau@inria.fr>"]
+depends: [
+  "dune" {>= "3.23"}
+  "rocq-core" {>= "9.1" & < "9.2~"}
+  "rocq-metarocq-safechecker" {= version}
+]
+build: ["dune" "build" "-p" name "-j" jobs]

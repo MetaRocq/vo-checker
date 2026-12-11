@@ -2,7 +2,7 @@
     bytes come in several chunks. *)
 
 From Stdlib Require Import List ZArith Uint63 PrimString.
-From CertiRocq.VoReader Require Import MD5.
+From MetaRocq.VoChecker Require Import MD5.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

@@ -16,7 +16,7 @@
     seen, so that each block is checked at most once against each schema. *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString Inverse_Image.
-From CertiRocq.VoReader Require Import Run IntMap Marshal.
+From MetaRocq.VoChecker Require Import Run IntMap Marshal.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

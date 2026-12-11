@@ -13,7 +13,7 @@
     against corruption, not against forgery. *)
 
 From Stdlib Require Import Bool ZArith List Uint63 PrimString.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

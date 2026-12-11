@@ -11,7 +11,7 @@
     compare with the file ([first_diff]). Correctness: VoWriteCorrect.v. *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal VoFile MarshalWrite.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal VoFile MarshalWrite.
 Import ListNotations.
 
 (** ** The writer *)

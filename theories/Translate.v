@@ -33,7 +33,7 @@ From Stdlib Require Import Wf_nat.
 From MetaRocq.Utils Require Import bytestring.
 From MetaRocq.Common Require Import BasicAst Kernames UnivConstraintType Levels Sorts Universes.
 From MetaRocq.Template Require Import Ast.
-From CertiRocq.VoReader Require Kernel Run IntMap.
+From MetaRocq.VoChecker Require Kernel Run IntMap.
 Import ListNotations.
 
 Module K := Kernel.

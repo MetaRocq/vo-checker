@@ -7,7 +7,7 @@
     [dec_opaque_table_correct] and [dec_library_correct]. *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import IntMap Cursor Marshal OValue Kernel Decode.
+From MetaRocq.VoChecker Require Import IntMap Cursor Marshal OValue Kernel Decode.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

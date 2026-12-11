@@ -4,7 +4,7 @@
    hashes on Rocq's own types). The reports of the reader print them (Reports.v). *)
 
 From Stdlib Require Import ZArith List Uint63 PrimString.
-From CertiRocq.VoReader Require Import IntMap Kernel Decode.
+From MetaRocq.VoChecker Require Import IntMap Kernel Decode.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

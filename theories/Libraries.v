@@ -9,8 +9,8 @@
       them: each one once, after its own dependencies. *)
 
 From Stdlib Require Import List Uint63 PrimString.
-From CertiRocq.VoReader Require Import Cursor VoFile Kernel Decode.
-From CertiRocq.VoReader Require Run Translate Library.
+From MetaRocq.VoChecker Require Import Cursor VoFile Kernel Decode.
+From MetaRocq.VoChecker Require Run Translate Library.
 Import ListNotations.
 
 Local Open Scope pstring_scope.

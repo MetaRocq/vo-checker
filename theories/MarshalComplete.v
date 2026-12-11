@@ -4,7 +4,7 @@
     returns its root and its heap. *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal MarshalCorrect.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal MarshalCorrect.
 Import ListNotations.
 
 Local Open Scope Z_scope.

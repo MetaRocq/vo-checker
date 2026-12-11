@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds the .vo reader (voreader.v) with the bootstrapped CertiRocq compiler, and
-# compares, on the .vo files given as arguments, its output (for each segment, the
+# Builds the .vo reader (src/voreader.ml, extracted to OCaml), or uses $VOREADER (e.g.
+# CertiRocq's compilation of it to C), and compares, on the .vo files given as arguments, its output (for each segment, the
 # number of objects, a digest of the heap and the segments whose schema it is valid for,
 # the failures to decode the opaque proofs and the library, and with -h their hashes)
 # with that of the parser and the
@@ -10,16 +10,17 @@
 # It then compares the translation to MetaRocq of the libraries $METAROCQ_LIBS with
 # MetaRocq's quotation of them (see below).
 #
-# This checkout must be built, without its proofs (dune build @bootstrap/voreader/deps): the
-# reader is compiled with its theories, its plugins and its runtime, rather than with
-# those of the environment (build_voreader.sh).
+# Run from the root of the repository, which it builds (dune build src/voreader.exe).
 set -e
 cd "$(dirname "$0")"
-ROOT=$(cd ../.. && pwd)
+ROOT=$(pwd)
 ROCQ_SRC=${ROCQ_SRC:-$ROOT/../rocq}
 ROCQ_REV=${ROCQ_REV:-V9.1.1}
 mkdir -p build
-./build_voreader.sh
+if [ -z "$VOREADER" ]; then
+  dune build src/voreader.exe
+  VOREADER=$ROOT/_build/default/src/voreader.exe
+fi
 # The reference, with the parser and the validator of Rocq
 rocq_file() { git -C "$ROCQ_SRC" show "$ROCQ_REV:checker/$1"; }
 rocq_file analyze.ml | sed -e 's/NewProfile.profile "analyze"/(fun f () -> f ())/' \
@@ -52,7 +53,7 @@ fi
 ulimit -s 65520 2>/dev/null || ulimit -s hard
 ok=0; fail=0
 for vo in "$@"; do
-  if [ "$(build/voreader "$vo" $hashes | grep -v '^Time taken')" = "$(reference "$vo")" ]; then
+  if [ "$("$VOREADER" "$vo" $hashes | grep -v '^Time taken')" = "$(reference "$vo")" ]; then
     ok=$((ok + 1))
   else
     fail=$((fail + 1)); echo "MISMATCH: $vo"
@@ -60,7 +61,7 @@ for vo in "$@"; do
 done
 echo "voreader: $ok files agree with Rocq's parser, $fail do not"
 
-# The translation to MetaRocq (bootstrap/voreader/theories/Library.v), compared with MetaRocq's
+# The translation to MetaRocq (theories/Library.v), compared with MetaRocq's
 # quotation (ref/quoteref.sh), on the libraries $METAROCQ_LIBS (logical names; none if
 # empty): each is translated in the environment of its dependencies, read before it.
 # Their declarations must agree, but for the names of binders, which Rocq may take
@@ -82,7 +83,7 @@ deps() {
     [ -n "$f" ] || { echo "MISSING: $l" >&2; continue; }
     echo "$l $f" >> build/quoteref/files
     pairs="$pairs $l $l"
-    for d in $(build/voreader -d "$f" | grep -v '^Time taken'); do
+    for d in $("$VOREADER" -d "$f" | grep -v '^Time taken'); do
       pairs="$pairs $d $l"; todo="$todo $d"
     done
   done
@@ -93,7 +94,7 @@ mok=0; mfail=0
 for lib in $METAROCQ_LIBS; do
   r=build/quoteref/$lib
   ref/quoteref.sh "$lib" build/quoteref | LC_ALL=C sort > "$r.ref"
-  build/voreader -t $(deps "$lib") | grep -v '^Time taken' | LC_ALL=C sort > "$r.out"
+  "$VOREADER" -t $(deps "$lib") | grep -v '^Time taken' | LC_ALL=C sort > "$r.out"
   # name, hash, hash without the instances of inductives, hash without binder names
   LC_ALL=C join -j 1 "$r.ref" "$r.out" > "$r.join"
   LC_ALL=C join -v 1 -j 1 "$r.ref" "$r.out" | awk '{ print "  not translated:", $1 }' > "$r.diff"

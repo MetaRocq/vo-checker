@@ -10,7 +10,7 @@ From Stdlib Require Import List Uint63.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes Environment.
 From MetaRocq.Template Require Import Ast AstUtils LiftSubst UnivSubst Typing.
-From CertiRocq.VoReader Require Import Run.
+From MetaRocq.VoChecker Require Import Run.
 Import ListNotations.
 
 Local Open Scope list_scope.

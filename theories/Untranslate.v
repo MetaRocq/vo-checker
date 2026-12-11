@@ -20,7 +20,7 @@ From Stdlib Require Import Bool List Uint63 PrimString ZArith.
 From MetaRocq.Utils Require Import bytestring ReflectEq.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From MetaRocq.Template Require Import Ast.
-From CertiRocq.VoReader Require Kernel Translate.
+From MetaRocq.VoChecker Require Kernel Translate.
 Import ListNotations.
 Local Open Scope bool_scope.
 

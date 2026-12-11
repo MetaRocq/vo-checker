@@ -10,7 +10,7 @@
     schemas of Rocq has the right values there). *)
 
 From Stdlib Require Import ZArith List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Marshal.
+From MetaRocq.VoChecker Require Import Marshal.
 Import ListNotations.
 
 Inductive oval : Type :=

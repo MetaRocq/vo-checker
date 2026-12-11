@@ -16,7 +16,7 @@
     writer writes back, and the parser reads it back. *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal VoFile.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal VoFile.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

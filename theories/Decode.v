@@ -15,7 +15,7 @@
     path is longer than [n]. *)
 
 From Stdlib Require Import ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal OValue Kernel.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal OValue Kernel.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

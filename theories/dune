@@ -1,9 +1,10 @@
-; The reader of Rocq's .vo files and their translation to MetaRocq, with their
-; correctness proofs: it depends on MetaRocq only, not on the compiler. The programs of
-; the directory above are compiled to C with the bootstrapped compiler, through the
-; certirocq command.
+; The reader and writer of Rocq's .vo files, their translation to MetaRocq, and their
+; check by MetaRocq's safe checker (Check.v), with their correctness proofs. They depend
+; on MetaRocq only. src/ extracts the programs to OCaml; CertiRocq compiles them to C.
 (rocq.theory
- (name CertiRocq.VoReader)
- (package rocq-voreader)
+ (name MetaRocq.VoChecker)
+ (package rocq-metarocq-vo-checker)
  ; Ltac2, Equations and ExtLib: loaded by MetaRocq
- (theories Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template))
+ (theories
+  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
+  MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.SafeCheckerPlugin))

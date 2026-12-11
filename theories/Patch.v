@@ -12,7 +12,7 @@
     and in its implementation when it is a structure of its own. *)
 
 From Stdlib Require Import List Uint63 PrimString.
-From CertiRocq.VoReader Require Import IntMap Cursor Marshal OValue Decode.
+From MetaRocq.VoChecker Require Import IntMap Cursor Marshal OValue Decode.
 Import ListNotations.
 
 Local Open Scope uint63_scope.

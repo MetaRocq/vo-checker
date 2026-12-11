@@ -16,7 +16,7 @@
     no code pointers, nor float arrays, nor custom blocks other than [Int64.t]. *)
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor.
+From MetaRocq.VoChecker Require Import Run IntMap Cursor.
 Import ListNotations.
 
 (** ** 64-bit words *)

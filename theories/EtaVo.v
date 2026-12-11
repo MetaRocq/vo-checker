@@ -18,9 +18,9 @@ From Stdlib Require Import List Uint63 PrimString.
 From MetaRocq.Utils Require Import bytestring ReflectEq.
 From MetaRocq.Common Require Import Kernames EnvMap Environment.
 From MetaRocq.Template Require Import Ast TemplateEnvMap EtaExpand.
-From CertiRocq.VoReader Require Import Cursor Marshal OValue VoFile Decode Patch VoWrite
+From MetaRocq.VoChecker Require Import Cursor Marshal OValue VoFile Decode Patch VoWrite
   MarshalWrite.
-From CertiRocq.VoReader Require Kernel Library Libraries Translate Untranslate MD5.
+From MetaRocq.VoChecker Require Kernel Library Libraries Translate Untranslate MD5.
 Import ListNotations.
 
 Module K := Kernel.
