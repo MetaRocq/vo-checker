@@ -1,0 +1,8 @@
+; The programs voreader and vochk: the extracted code (extraction/) with OCaml's input
+; and output
+(executables
+ (names voreader vochk)
+ (public_names voreader vochk)
+ (package rocq-metarocq-vo-checker)
+ (modules io voreader vochk)
+ (libraries vochecker unix))

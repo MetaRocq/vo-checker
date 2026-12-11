@@ -1,0 +1,43 @@
+; The programs extracted to OCaml (ExtractVoChecker.v): the reports of the reader, and
+; the input and the checker of vochk, as the library vochecker, wrapped, so that its
+; modules (Library, Kernel, ...) do not clash with those of Rocq that it links. The
+; list of the extracted modules must be updated when the extraction changes
+; (dune reports the missing and extra ones).
+(rocq.extraction
+ (prelude ExtractVoChecker)
+ (extracted_modules
+  All_Forall Ast0 AstHash BasicAst Basics BinInt BinNat BinNums BinPos Bool
+  Byte Byte0 ByteCompare bytestring Check Classes0 Common1 config0
+  CRelationClasses Cursor Datatypes DecidableClass DecidableType Deciders
+  Decimal Decode Environment EnvironmentTyping EnvMap EqDecInstances Equalities
+  FloatOps FMapAVL FMapFacts FMapList Hashes Hexadecimal HornClauses
+  HornSemilatticeEquiv Init0 InitialSemilattice Int0 IntDef Interfaces Interned
+  IntLevels IntMap Kernames Kernel Levels Libraries Library List0 ListDef
+  Marshal MarshalWrite MD5 Model Models monad_utils Monad0 MonadExc MRClasses
+  MRCompare MRInstances MRList MROption MRPrelude MRProd MRString MSetAVL
+  MSetDecide MSetFacts MSetInterface MSetList MSetProperties Nat0 NatDef
+  NonEmptyLevelExprSet Number OptionMonad OrderedType0 OrderedTypeAlt
+  OrderedTypeEx Orders OrdersFacts OrdersLists OrdersTac OValue
+  PartialLoopChecking PatriciaMap PCUICAst PCUICAstUtils PCUICCases
+  PCUICEquality PCUICEqualityDec PCUICErrors PCUICGlobalEnv
+  PCUICNestedPositivity PCUICNormal PCUICPosition PCUICPretty PCUICPrimitive
+  PCUICProgram PCUICReflect PCUICSafeChecker PCUICSafeConversion
+  PCUICSafeReduce PCUICSize PCUICTypeChecker PCUICTyping PCUICWfEnv
+  PCUICWfEnvImpl PeanoNat PosDef PrimFloat PrimInt63 Primitive PrimString
+  PrimStringAxioms Reflect ReflectEq Rename Reports Retyping0 Run
+  SafeTemplateChecker Schema Schemas SemiLattice Show Signature Sorts0
+  SpecFloat Specif ssrbool TemplateInst TemplateToPCUIC Translate Typing0
+  uGraph0 Uint63Axioms UnivConstraintType Universes0 UnivLevelSets
+  UnivLoopChecking VoFile VoWrite)
+ (theories
+  Stdlib Ltac2 Equations ExtLib MetaRocq.Utils MetaRocq.Common MetaRocq.Template
+  MetaRocq.PCUIC MetaRocq.SafeChecker MetaRocq.TemplatePCUIC MetaRocq.SafeCheckerPlugin
+  MetaRocq.VoChecker))
+
+(library
+ (name vochecker)
+ (synopsis "The reader and the checker of .vo files, extracted from MetaRocq.VoChecker")
+ ; Extracted code: no warnings
+ (flags (:standard -w -a))
+ ; Uint63, Pstring and Float64: the primitive integers, strings and floats
+ (libraries rocq-runtime.kernel))
