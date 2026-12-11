@@ -264,6 +264,19 @@ Section Sound.
 
   Ltac start D := intros d x D; cbv beta delta [osound] in *; crush.
 
+  (** Raw values are the OCaml values of their data *)
+  Lemma dec_raw_rep n d v : dec_raw h n d = Some v -> rep M d v.
+  Proof.
+    revert d v. induction n as [|n IH]; intros d v D; destruct d as [i|p|t]; simpl in D;
+      crush; try constructor.
+    all: destruct (get h p) as [[tg fs|ss|z|z]|] eqn:G; crush;
+      try (constructor; unfold aget; rewrite G; reflexivity).
+    all: try (unfold aget; rewrite G; reflexivity).
+    destruct (mapO_aux_spec _ _ _ _ E1) as [vs' [-> F]]. simpl.
+    eapply rep_block; [unfold aget; rewrite G; reflexivity|].
+    eapply Forall2_impl; [|exact F]. intros a b Da. apply IH, Da.
+  Qed.
+
   Section Fuel.
 
   Context (fuel : nat).
@@ -954,6 +967,12 @@ Section Sound.
   Lemma dec_library_sound : csound enc_library (dec_library h fuel).
   Proof. dsound dec_library. Qed.
 
+  Lemma dec_library_disk_sound : csound enc_library_disk (dec_library_disk h fuel).
+  Proof.
+    dsound dec_library_disk.
+    all: simpl; eauto using dec_raw_rep.
+  Qed.
+
 End Fuel.
 
 Lemma minv_empty : minv empty_memo.
@@ -976,3 +995,8 @@ Proof. intros D. exact (proj1 (dec_opaque_table_sound h fuel d _ t m (minv_empty
 Theorem dec_library_correct h fuel d c m :
   dec_library h fuel d empty_memo = Some (c, m) -> rep (aget h) d (enc_library c).
 Proof. intros D. exact (proj1 (dec_library_sound h fuel d _ c m (minv_empty h) D)). Qed.
+
+(** The "library" segment whole, with its objects and its information raw *)
+Theorem dec_library_disk_correct h fuel d l m :
+  dec_library_disk h fuel d empty_memo = Some (l, m) -> rep (aget h) d (enc_library_disk l).
+Proof. intros D. exact (proj1 (dec_library_disk_sound h fuel d _ l m (minv_empty h) D)). Qed.

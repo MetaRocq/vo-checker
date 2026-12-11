@@ -15,7 +15,7 @@
     path is longer than [n]. *)
 
 From Stdlib Require Import ZArith Lia List Uint63 PrimString PrimStringAxioms.
-From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal Kernel.
+From CertiRocq.VoReader Require Import Run IntMap Cursor Marshal OValue Kernel.
 Import ListNotations.
 
 Local Open Scope uint63_scope.
@@ -174,6 +174,28 @@ Section Decode.
           let? r := dec_map f g fuel r in
           Some (MNode l k v r)
         | _ => None
+        end
+      end
+    end.
+
+  (** ** Raw values *)
+
+  (** The OCaml value of the data [d], unfolded into a tree of depth at most [n]: the
+      values that are kept without being decoded *)
+  Fixpoint dec_raw (n : nat) (d : data) : option oval :=
+    match d with
+    | DInt i => Some (VInt i)
+    | DAtom tag => Some (VBlock tag [])
+    | DPtr p =>
+      match n with
+      | O => None
+      | S n =>
+        match get h p with
+        | Some (OBlock tag fs) => let? vs := mapO (dec_raw n) fs in Some (VBlock tag vs)
+        | Some (OString ss) => Some (VString (chunks_view ss))
+        | Some (ODouble z) => Some (VDouble z)
+        | Some (OInt64 z) => Some (VInt64 z)
+        | None => None
         end
       end
     end.
@@ -1070,6 +1092,17 @@ Section Decode.
   (** The "library" segment *)
   Definition dec_library (d : data) : D compiled_library :=
     match tuple 3 d with Some [c; _; _] => dec_compiled_library c | _ => fail end.
+
+  (** The "library" segment whole, its objects and its information raw *)
+  Definition dec_library_disk (d : data) : D library_disk :=
+    match tuple 3 d with
+    | Some [c; o; i] =>
+      let* c := dec_compiled_library c in
+      let* o := lift (dec_raw fuel o) in
+      let* i := lift (dec_raw fuel i) in
+      ret {| ld_compiled := c; ld_objects := o; ld_info := i |}
+    | _ => fail
+    end.
 
   End Fuel.
 

@@ -723,3 +723,14 @@ Definition enc_compiled_library (c : compiled_library) : oval :=
 (** The "library" segment: the objects of the library are not kept. *)
 Definition enc_library (c : compiled_library) : oval :=
   VBlock 0 [enc_compiled_library c; VAny; VAny].
+
+(** The "library" segment whole (Library.library_disk): the compiled library, and the
+    objects of the library and its information (deprecation, ...) kept raw, as the
+    OCaml values they are: they are not checked, but can be written back. *)
+Record library_disk := {
+  ld_compiled : compiled_library;
+  ld_objects : oval;
+  ld_info : oval }.
+
+Definition enc_library_disk (l : library_disk) : oval :=
+  VBlock 0 [enc_compiled_library (ld_compiled l); ld_objects l; ld_info l].
