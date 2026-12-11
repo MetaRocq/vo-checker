@@ -76,12 +76,19 @@ Local Open Scope uint63_scope.
 
 (** ** Writing back a .vo file *)
 
-(** The segments of [file], parsed and written back, with their digests *)
+(** The color of the header words of the segment [s] of [file] *)
+Definition segment_color (file : cursor) (s : segment) : int :=
+  match segment_body file s with
+  | None => 3
+  | Some body => header_color body
+  end.
+
+(** The segments of [file], parsed and written back, in their color, with their digests *)
 Definition rewrite_segment (file : cursor) (s : segment) : option vo_segment :=
   match read_segment file s with
   | None => None
   | Some (root, h, n) =>
-    match write h root n with
+    match write (segment_color file s) h root n with
     | None => None
     | Some body => Some (VoSegment (seg_name s) body (seg_hash s))
     end

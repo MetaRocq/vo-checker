@@ -65,7 +65,10 @@ reads files.
 
 The writer of marshalled values (`MarshalWrite.v`) writes each object at its
 first occurrence, in preorder, with the shortest encoding of each token, as
-OCaml's `Marshal` does. It is proved to write a marshalling of every value
+OCaml's `Marshal` does, and with the color of the header words of the blocks
+given: OCaml 4 writes 0, OCaml 5 writes 3, and a segment is written back with
+the color it has (`MarshalWrite.header_color`), so the .vo files of a Rocq
+built with either are written back identical. It is proved to write a marshalling of every value
 that has one (`MarshalWriteCorrect.write_encodes`). With the soundness and the
 completeness of the parser, the round trip: what the parser reads, the writer
 writes back, no longer, and the parser reads it back

@@ -287,9 +287,9 @@ Proof.
   apply Z.mod_small. nia.
 Qed.
 
-Lemma block_bytes_enc t n bs : token_enc (TBlock t n) bs -> valid_bytes bs ->
-  token_enc (TBlock t n) (block_bytes t n) /\ valid_bytes (block_bytes t n) /\
-  (List.length (block_bytes t n) <= List.length bs)%nat.
+Lemma block_bytes_enc col t n bs : token_enc (TBlock t n) bs -> valid_bytes bs ->
+  token_enc (TBlock t n) (block_bytes col t n) /\ valid_bytes (block_bytes col t n) /\
+  (List.length (block_bytes col t n) <= List.length bs)%nat.
 Proof.
   intros E V. pose proof (to_Z_bound t) as Bt. pose proof (to_Z_bound n) as Bn.
   assert (R : to_Z t < 256 /\
@@ -315,8 +315,13 @@ Proof.
     - cbn [List.length]. destruct R as [[L _]|[[L _]|[L _]]]; lia. }
   all: assert (Hm : to_Z (n * 1024)%uint63 = to_Z n * 1024) by
     (rewrite mul_small; change (to_Z 1024) with 1024; lia).
-  all: assert (Hv : to_Z (n * 1024 + 768 + t)%uint63 = to_Z n * 1024 + 768 + to_Z t) by
-    (rewrite add_small; rewrite ?add_small; rewrite ?Hm; change (to_Z 768) with 768; lia).
+  all: assert (Hc : to_Z ((col mod 4) * 256)%uint63 = to_Z col mod 4 * 256) by
+    (rewrite mul_small; rewrite mod_spec; change (to_Z 4) with 4; change (to_Z 256) with 256;
+     [reflexivity|pose proof (Z.mod_pos_bound (to_Z col) 4); lia]).
+  all: pose proof (Z.mod_pos_bound (to_Z col) 4) as Bc.
+  all: assert (Hv : to_Z (n * 1024 + (col mod 4) * 256 + t)%uint63 =
+                    to_Z n * 1024 + to_Z col mod 4 * 256 + to_Z t) by
+    (rewrite add_small; rewrite ?add_small; rewrite ?Hm, ?Hc; lia).
   all: destruct (ltbP n 4194304) as [N2|N2]; change (to_Z 4194304) with 4194304 in N2.
   all: try (split; [|split];
     [ apply enc_block32; [reflexivity|apply be_bytes_length|rewrite be_bytes_small by (rewrite Hv; pows; lia); rewrite Hv; lia
@@ -478,7 +483,7 @@ Lemma int_bytes_short i : (List.length (int_bytes i) <= 9)%nat.
 Proof. unfold int_bytes. short. Qed.
 Lemma shared_bytes_short o : (List.length (shared_bytes o) <= 9)%nat.
 Proof. unfold shared_bytes. short. Qed.
-Lemma block_bytes_short t n : (List.length (block_bytes t n) <= 9)%nat.
+Lemma block_bytes_short col t n : (List.length (block_bytes col t n) <= 9)%nat.
 Proof. unfold block_bytes. short. Qed.
 Lemma double_bytes_short w : (List.length (double_bytes w) <= 9)%nat.
 Proof. unfold double_bytes. short. Qed.
@@ -552,17 +557,18 @@ Qed.
 Section Complete.
 
   Variable h : heap.
+  Variable col : int.
 
   (** [d], encoded by [bs], is written by [wdata], no longer *)
   Definition data_ok (n : int) (d : data) (bs : list char63) (n' : int) : Prop :=
     valid_bytes bs -> forall fuel acc, Z.of_nat fuel > to_Z n' - to_Z n ->
-    exists out, wdata fuel h n d acc = Some (n', rev out ++ acc) /\
+    exists out, wdata col fuel h n d acc = Some (n', rev out ++ acc) /\
       enc_data (aget h) n d (chunks_view out) n' /\
       (List.length (chunks_view out) <= List.length bs)%nat.
 
   Definition fields_ok (n : int) (fs : list data) (bs : list char63) (n' : int) : Prop :=
     valid_bytes bs -> forall fuel acc, Z.of_nat fuel > to_Z n' - to_Z n ->
-    exists out, wfields fuel h n fs acc = Some (n', rev out ++ acc) /\
+    exists out, wfields col fuel h n fs acc = Some (n', rev out ++ acc) /\
       enc_fields (aget h) n fs (chunks_view out) n' /\
       (List.length (chunks_view out) <= List.length bs)%nat.
 
@@ -579,9 +585,9 @@ Section Complete.
       split; [reflexivity|]. split; [apply enc_d_int; exact E'|apply int_bytes_shortest; assumption].
     - (* atom *)
       intros n tag bs E V fuel acc F. destruct fuel as [|fuel]; [lia|].
-      destruct (block_bytes_enc _ _ _ E V) as (E' & V' & L').
-      exists [of_list (block_bytes tag 0)].
-      rewrite chunks_view_single; [|exact V'|pose proof (block_bytes_short tag 0); lia].
+      destruct (block_bytes_enc col _ _ _ E V) as (E' & V' & L').
+      exists [of_list (block_bytes col tag 0)].
+      rewrite chunks_view_single; [|exact V'|pose proof (block_bytes_short col tag 0); lia].
       split; [reflexivity|]. split; [apply enc_d_atom; exact E'|exact L'].
     - (* back-reference *)
       intros n o bs E Ho V fuel acc F. destruct fuel as [|fuel]; [lia|].
@@ -641,13 +647,13 @@ Section Complete.
       { apply to_Z_inj. rewrite len_int_spec, Lf, <- to_Z_nat. apply Z.mod_small.
         apply to_Z_bounded. }
       rewrite Ls.
-      destruct (block_bytes_enc _ _ _ E Vh) as (E' & V' & L').
-      destruct (IH Vf fuel (emit (block_bytes tag size) acc)) as (out & W & Eo & Lo).
+      destruct (block_bytes_enc col _ _ _ E Vh) as (E' & V' & L').
+      destruct (IH Vf fuel (emit (block_bytes col tag size) acc)) as (out & W & Eo & Lo).
       { rewrite succ_spec by assumption. lia. }
-      exists (of_list (block_bytes tag size) :: out). split.
+      exists (of_list (block_bytes col tag size) :: out). split.
       + rewrite W. cbn [rev]. rewrite <- app_assoc. reflexivity.
       + rewrite chunks_view_cons, to_list_of_list;
-          [|exact V'|pose proof (block_bytes_short tag size); lia].
+          [|exact V'|pose proof (block_bytes_short col tag size); lia].
         split; [|rewrite !length_app; lia].
         eapply enc_d_block; [exact E'|exact Hs|unfold aget; rewrite G; reflexivity|exact Lf
                             |exact Hn|exact Eo].
@@ -716,16 +722,16 @@ Proof.
 Qed.
 
 (** The writer writes a marshalling of every value that has one, no longer than it *)
-Theorem write_encodes h root n bs :
+Theorem write_encodes col h root n bs :
   encodes (aget h) root bs -> valid_bytes bs -> Z.of_nat (List.length bs) < wB ->
   (forall k, aget h k <> None <-> to_Z k < to_Z n) ->
-  exists out, write h root n = Some out /\ encodes (aget h) root (chunks_view out) /\
+  exists out, write col h root n = Some out /\ encodes (aget h) root (chunks_view out) /\
     (List.length (chunks_view out) <= List.length bs)%nat.
 Proof.
   intros (hbs & body & nobj & -> & Hh & Ed & Dm) V Lb Dn.
   apply valid_bytes_app in V as [Vh Vb].
   assert (nobj = n) as -> by (apply (domain_unique (fun k => aget h k <> None)); assumption).
-  destruct (proj1 (wdata_complete h) _ _ _ _ Ed Vb (S (to_nat n)) []) as (out & W & Eo & Lo).
+  destruct (proj1 (wdata_complete h col) _ _ _ _ Ed Vb (S (to_nat n)) []) as (out & W & Eo & Lo).
   { rewrite Nat2Z.inj_succ, <- to_Z_nat. change (to_Z 0) with 0. lia. }
   rewrite app_nil_r in W.
   unfold write. rewrite W, eqb_refl. cbn [negb]. unfold rev'. rewrite <- rev_alt, rev_involutive.
@@ -744,14 +750,14 @@ Qed.
 
 (** The round trip: the writer writes back what the parser reads, no longer, and the parser
     reads it back. *)
-Theorem parse_write c root h n :
+Theorem parse_write col c root h n :
   parse c = Some (root, h, n) -> Z.of_nat (List.length (view c)) < wB ->
-  exists out, write h root n = Some out /\
+  exists out, write col h root n = Some out /\
     (List.length (chunks_view out) <= List.length (view c))%nat /\
     exists h', parse (of_chunks out) = Some (root, h', n) /\ forall k, aget h' k = aget h k.
 Proof.
   intros P L.
-  destruct (write_encodes h root n (view c) (parse_sound _ _ _ _ P) (view_valid c) L
+  destruct (write_encodes col h root n (view c) (parse_sound _ _ _ _ P) (view_valid c) L
               (parse_domain _ _ _ _ P)) as (out & W & E & Lo).
   exists out. split; [exact W|split; [exact Lo|]].
   destruct (parse_complete (aget h) root (of_chunks out)) as (h' & n' & P' & Eh).

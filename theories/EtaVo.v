@@ -179,7 +179,7 @@ Section Eta.
     let! h := some (match cbs with [] => None | _ => set_bodies h cbs d end)
                 (l ^^ " is not found in the heap"%pstring) in
     let! '(root, h, n) := some (compact h root n) "the library segment cannot be renumbered"%pstring in
-    let! chunks := some (write h root n) "the library segment cannot be written"%pstring in
+    let! chunks := some (write (segment_color file s) h root n) "the library segment cannot be written"%pstring in
     let lib := VoSegment "library"%pstring chunks (MD5.md5 chunks) in
     let! others := some (rewrite_segments file
                            (filter (fun s => negb (Patch.string_eqb (seg_name s) "library"%pstring))

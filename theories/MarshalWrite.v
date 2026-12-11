@@ -1,12 +1,13 @@
 (** * The writer of marshalled values
 
-    The inverse of the parser of Marshal.v: [write h root n] is the marshalling of the
-    value [root] of the heap [h], whose objects are numbered from [0] to [n - 1], as
-    OCaml's [Marshal] writes it (see runtime/extern.c of OCaml): each object is written
-    at its first occurrence, in preorder, and later occurrences are back-references to
-    it, relative to the current number; each token has its shortest encoding. The
-    output is a list of chunks, as the input of the parser: the strings of the heap are
-    written as they are, without copying them.
+    The inverse of the parser of Marshal.v: [write col h root n] is the marshalling of
+    the value [root] of the heap [h], whose objects are numbered from [0] to [n - 1], as
+    OCaml's [Marshal] writes it (see runtime/extern.c of OCaml), with the color [col] in
+    the header words of its blocks: each object is written at its first occurrence, in
+    preorder, and later occurrences are back-references to it, relative to the current
+    number; each token has its shortest encoding. The output is a list of chunks, as the
+    input of the parser: the strings of the heap are written as they are, without
+    copying them.
 
     The objects of the heap must be numbered in the order of their first occurrence, as
     the parser numbers them: the writer fails otherwise.
@@ -56,12 +57,12 @@ Definition shared_bytes (o : int) : list char63 :=
 
 (** The header of a block: [PREFIX_SMALL_BLOCK] for a tag below 16 and a size below 8,
     else the header word, [CODE_BLOCK32] when it fits in 32 bits, [CODE_BLOCK64]. The
-    color of the header word (bits 8 and 9) is the one that OCaml 5 writes,
-    [NOT_MARKABLE] (3). *)
-Definition block_bytes (tag size : int) : list char63 :=
+    color of the header word (bits 8 and 9) is [col mod 4], which the parser ignores:
+    OCaml 4 writes 0 (white), OCaml 5 [NOT_MARKABLE] (3). *)
+Definition block_bytes (col tag size : int) : list char63 :=
   if andb (tag <? 16) (size <? 8) then [128 + tag + size * 16]
-  else if size <? 4194304 then 8 :: be_bytes 4 (size * 1024 + 768 + tag)
-  else 19 :: be_bytes 8 (size * 1024 + 768 + tag).
+  else if size <? 4194304 then 8 :: be_bytes 4 (size * 1024 + (col mod 4) * 256 + tag)
+  else 19 :: be_bytes 8 (size * 1024 + (col mod 4) * 256 + tag).
 
 (** The header of a string of length [len]: [PREFIX_SMALL_STRING], [CODE_STRING8],
     [CODE_STRING32], [CODE_STRING64] *)
@@ -79,11 +80,11 @@ Definition double_bytes (w : word64) : list char63 := 12 :: rev (word_bytes w).
 Definition int64_bytes (w : word64) : list char63 := [25; 95; 106; 0] ++ word_bytes w.
 
 (** The encoding of a token *)
-Definition token_bytes (t : stoken) : list char63 :=
+Definition token_bytes (col : int) (t : stoken) : list char63 :=
   match t with
   | TInt i => int_bytes i
   | TShared o => shared_bytes o
-  | TBlock tag size => block_bytes tag size
+  | TBlock tag size => block_bytes col tag size
   | TString s => string_header (of_Z (Z.of_nat (List.length s))) ++ s
   | TDouble w => double_bytes w
   | TInt64 w => int64_bytes w
@@ -97,16 +98,16 @@ Definition emit (bs : list char63) (acc : list string) : list string := of_list 
 
 Definition len_int {A} (l : list A) : int := fold_left (fun n _ => n + 1) l 0.
 
-(** [wdata fuel h n d acc]: writes the data [d] after [acc] (reversed), when the objects
+(** [wdata col fuel h n d acc]: writes the data [d] after [acc] (reversed), when the objects
     numbered before [n] have been written; returns the number of the next object and
     the output. The pointers to the objects before [n] are back-references, the pointer
     to [n] is written as the object [n] of [h], with its fields. [fuel] bounds the depth
     of the objects. *)
-Fixpoint wdata (fuel : nat) (h : heap) (n : int) (d : data) (acc : list string) :
+Fixpoint wdata (col : int) (fuel : nat) (h : heap) (n : int) (d : data) (acc : list string) :
   option (int * list string) :=
   match d with
   | DInt i => Some (n, emit (int_bytes i) acc)
-  | DAtom tag => Some (n, emit (block_bytes tag 0) acc)
+  | DAtom tag => Some (n, emit (block_bytes col tag 0) acc)
   | DPtr p =>
     if p <? n then Some (n, emit (shared_bytes (n - p)) acc)
     else if negb (p =? n) then None
@@ -125,45 +126,45 @@ Fixpoint wdata (fuel : nat) (h : heap) (n : int) (d : data) (acc : list string) 
              match fs with
              | [] => Some (n, acc)
              | d :: fs =>
-               match wdata fuel h n d acc with
+               match wdata col fuel h n d acc with
                | None => None
                | Some (n, acc) => wfields n fs acc
                end
-             end) (n + 1) fs (emit (block_bytes tag (len_int fs)) acc)
+             end) (n + 1) fs (emit (block_bytes col tag (len_int fs)) acc)
         end
       end
   end.
 
 (** The fields of a block, as [wdata] writes them *)
-Fixpoint wfields (fuel : nat) (h : heap) (n : int) (fs : list data) (acc : list string) :
+Fixpoint wfields (col : int) (fuel : nat) (h : heap) (n : int) (fs : list data) (acc : list string) :
   option (int * list string) :=
   match fs with
   | [] => Some (n, acc)
   | d :: fs =>
-    match wdata fuel h n d acc with
+    match wdata col fuel h n d acc with
     | None => None
-    | Some (n, acc) => wfields fuel h n fs acc
+    | Some (n, acc) => wfields col fuel h n fs acc
     end
   end.
 
 (** The object [n], written at its first occurrence *)
-Lemma wdata_new fuel h n acc :
-  wdata (S fuel) h n (DPtr n) acc =
+Lemma wdata_new col fuel h n acc :
+  wdata col (S fuel) h n (DPtr n) acc =
   match get h n with
   | None => None
   | Some (OString ss) => Some (n + 1, rev_append ss (emit (string_header (chunks_length ss)) acc))
   | Some (ODouble w) => Some (n + 1, emit (double_bytes w) acc)
   | Some (OInt64 w) => Some (n + 1, emit (int64_bytes w) acc)
-  | Some (OBlock tag fs) => wfields fuel h (n + 1) fs (emit (block_bytes tag (len_int fs)) acc)
+  | Some (OBlock tag fs) => wfields col fuel h (n + 1) fs (emit (block_bytes col tag (len_int fs)) acc)
   end.
 Proof.
   cbn [wdata].
   assert (L : (n <? n) = false) by (apply not_true_iff_false; rewrite ltb_spec; lia).
   rewrite L, eqb_refl. cbn [negb].
   destruct (get h n) as [[tag fs| | |]|]; try reflexivity.
-  generalize (n + 1) (emit (block_bytes tag (len_int fs)) acc). clear.
+  generalize (n + 1) (emit (block_bytes col tag (len_int fs)) acc). clear.
   induction fs as [|d fs IH]; intros n acc; [reflexivity|].
-  cbn [wfields]. destruct (wdata fuel h n d acc) as [[n' acc']|]; auto.
+  cbn [wfields]. destruct (wdata col fuel h n d acc) as [[n' acc']|]; auto.
 Qed.
 
 (** ** The header *)
@@ -195,9 +196,46 @@ Definition header_bytes (len nobj s32 s64 : int) : list char63 :=
     be_bytes 4 2224400063 ++ [0; 0; 0; 0] ++ be_bytes 8 len ++ be_bytes 8 nobj ++
     be_bytes 8 s64.
 
-(** The marshalling of the value [root] of the heap [h], whose objects are [0 .. n - 1] *)
-Definition write (h : heap) (root : data) (n : int) : option (list string) :=
-  match wdata (S (to_nat n)) h 0 root [] with
+(** ** The color of a marshalled value
+
+    The color of the header words of the blocks, which the parser ignores, is the same in
+    all the blocks of a marshalled value: the one of the OCaml that wrote it. To write a
+    value back as it was, [header_color] finds it, in the first header word of the value,
+    3 when it has none (then it does not matter). *)
+
+Definition color_step (c : cursor) : cursor + int :=
+  match next c with
+  | None => inr 3
+  | Some (b, c1) =>
+    if b =? 8 then
+      match read_be 4 0 c1 with Some (w, _) => inr ((w >> 8) mod 4) | None => inr 3 end
+    else if b =? 19 then
+      match read_u64 c1 with Some (w, _) => inr ((w >> 8) mod 4) | None => inr 3 end
+    else match read_token c with Some (_, c') => inl c' | None => inr 3 end
+  end.
+
+Lemma color_step_decreases c c' :
+  color_step c = inl c' -> (List.length (view c') < List.length (view c))%nat.
+Proof.
+  unfold color_step. destruct (next c) as [[b c1]|]; [|discriminate].
+  destruct (b =? 8); [destruct (read_be 4 0 c1) as [[]|]; discriminate|].
+  destruct (b =? 19); [destruct (read_u64 c1) as [[]|]; discriminate|].
+  destruct (read_token c) as [[t c'']|] eqn:R; [|discriminate].
+  intros H; injection H as <-. exact (read_token_length _ _ _ R).
+Qed.
+
+(** The color of the marshalled value [c], with its header *)
+Definition header_color (c : cursor) : int :=
+  match parse_header c with
+  | None => 3
+  | Some (_, _, c) => run color_step (fun c => List.length (view c)) color_step_decreases c
+  end.
+
+(** ** The writer *)
+
+(** The marshalling, with the color [col], of the value [root] of the heap [h], whose objects are [0 .. n - 1] *)
+Definition write (col : int) (h : heap) (root : data) (n : int) : option (list string) :=
+  match wdata col (S (to_nat n)) h 0 root [] with
   | None => None
   | Some (n', acc) =>
     if negb (n' =? n) then None
