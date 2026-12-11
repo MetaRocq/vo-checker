@@ -1,0 +1,12 @@
+; The tests of voreader and vochk (test.sh), on the .vo files of Rocq's Corelib
+(rule
+ (alias runtest)
+ (deps test.sh %{bin:rocq} ../src/voreader.exe ../src/vochk.exe)
+ (action
+  (setenv
+   VOREADER
+   %{dep:../src/voreader.exe}
+   (setenv
+    VOCHK
+    %{dep:../src/vochk.exe}
+    (run sh test.sh)))))
