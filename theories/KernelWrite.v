@@ -180,9 +180,9 @@ Fixpoint oval_ok (v : oval) : bool :=
   match v with
   | VAny | VInt _ => true
   | VBlock tag fs =>
-    (tag <? 256)%uint63 && (Z.of_nat (List.length fs) <? 2 ^ 53)%Z && forallb oval_ok fs
+    (tag <? 256)%uint63 && (Z.of_nat #|fs| <? 2 ^ 53)%Z && forallb oval_ok fs
   | VString s =>
-    forallb (λ b, (b <? 256)%uint63) s && (Z.of_nat (List.length s) <=? 16777211)%Z
+    forallb (λ b, (b <? 256)%uint63) s && (Z.of_nat #|s| <=? 16777211)%Z
   | VDouble z | VInt64 z => word_okb z
   end.
 
@@ -202,7 +202,7 @@ Fixpoint ocount (v : oval) : Z :=
 Fixpoint obytes (v : oval) : Z :=
   match v with
   | VBlock _ fs => 9 + zsum (map obytes fs)
-  | VString s => 9 + Z.of_nat (List.length s)
+  | VString s => 9 + Z.of_nat #|s|
   | VInt64 _ => 12
   | _ => 9
   end.
@@ -224,7 +224,7 @@ Definition write_library (col : int) (c : compiled_library) : option (list strin
 
 Lemma tok_block (t n : int) :
   to_Z t < 256 → to_Z n < 2 ^ 53 →
-  ∃ bs, token_enc (TBlock t n) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
+  ∃ bs, token_enc (TBlock t n) bs ∧ valid_bytes bs ∧ (#|bs| ≤ 9)%nat.
 Proof.
   intros Ht Hn. pose proof (to_Z_bound t). pose proof (to_Z_bound n).
   set (w := (n * 1024 + t)%uint63).
@@ -247,11 +247,11 @@ Proof.
 Qed.
 
 Lemma tok_string s :
-  valid_bytes s → Z.of_nat (List.length s) ≤ 16777211 →
-  ∃ bs, token_enc (TString s) (bs ++ s) ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
+  valid_bytes s → Z.of_nat #|s| ≤ 16777211 →
+  ∃ bs, token_enc (TString s) (bs ++ s) ∧ valid_bytes bs ∧ (#|bs| ≤ 9)%nat.
 Proof.
-  intros V L. set (w := of_Z (Z.of_nat (List.length s))).
-  assert (Hw : to_Z w = Z.of_nat (List.length s)).
+  intros V L. set (w := of_Z (Z.of_nat #|s|)).
+  assert (Hw : to_Z w = Z.of_nat #|s|).
   { unfold w. rewrite of_Z_spec wB_value. apply Z.mod_small. lia. }
   exists (21%uint63 :: be_bytes 8 w). split; [|split].
   - cbn [app]. apply enc_string64.
@@ -264,7 +264,7 @@ Proof.
 Qed.
 
 Lemma tok_double w :
-  word_ok w → ∃ bs, token_enc (TDouble w) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
+  word_ok w → ∃ bs, token_enc (TDouble w) bs ∧ valid_bytes bs ∧ (#|bs| ≤ 9)%nat.
 Proof.
   intros W. exists (11%uint63 :: word_bytes w). split; [|split].
   - rewrite -{1}(word_bytes_inv w W). apply enc_double_big; [reflexivity|apply word_bytes_length].
@@ -273,7 +273,7 @@ Proof.
 Qed.
 
 Lemma tok_int64 w :
-  word_ok w → ∃ bs, token_enc (TInt64 w) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 12)%nat.
+  word_ok w → ∃ bs, token_enc (TInt64 w) bs ∧ valid_bytes bs ∧ (#|bs| ≤ 12)%nat.
 Proof.
   intros W. exists ([25; 95; 106; 0]%uint63 ++ word_bytes w). split; [|split].
   - rewrite -{1}(word_bytes_inv w W). cbn [app].
@@ -285,14 +285,14 @@ Proof.
 Qed.
 
 Lemma tok_int i :
-  ∃ bs, token_enc (TInt i) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
+  ∃ bs, token_enc (TInt i) bs ∧ valid_bytes bs ∧ (#|bs| ≤ 9)%nat.
 Proof.
   destruct (int_bytes_enc i) as [E V]. exists (int_bytes i).
   split; [exact E|split; [exact V|apply int_bytes_short]].
 Qed.
 
 Lemma tok_shared (o : int) :
-  ∃ bs, token_enc (TShared o) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
+  ∃ bs, token_enc (TShared o) bs ∧ valid_bytes bs ∧ (#|bs| ≤ 9)%nat.
 Proof.
   pose proof (to_Z_bound o). exists (20%uint63 :: be_bytes 8 o). split; [|split].
   - apply enc_shared64; [reflexivity|apply be_bytes_length|].
@@ -304,7 +304,7 @@ Qed.
 (** A reference to the object [p], allocated before [n] *)
 Lemma shared_ok M (n p : int) :
   to_Z p < to_Z n →
-  ∃ bs, enc_data M n (DPtr p) bs n ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
+  ∃ bs, enc_data M n (DPtr p) bs n ∧ valid_bytes bs ∧ (#|bs| ≤ 9)%nat.
 Proof.
   intros L. pose proof (to_Z_bounded p). pose proof (to_Z_bounded n).
   destruct (tok_shared (n - p)) as (bs & E & V & Lb).
@@ -539,7 +539,7 @@ Definition alloc_post (v : oval) (h : heap) (n : int) (D : Z)
   (∀ k, to_Z n ≤ to_Z k < to_Z n' → get h' k ≠ None) ∧
   tinv h' n' T' (D + (to_Z n' - to_Z n)) ∧
   (∀ M, ext M h' → rep M d v ∧ bounded M (D + (to_Z n' - to_Z n)) d ∧
-     ∃ bs, enc_data M n d bs n' ∧ valid_bytes bs ∧ Z.of_nat (List.length bs) ≤ obytes v).
+     ∃ bs, enc_data M n d bs n' ∧ valid_bytes bs ∧ Z.of_nat #|bs| ≤ obytes v).
 
 Definition alloc_ok (v : oval) : Prop :=
   oval_ok v → ∀ h n T D d h' n' T',
@@ -550,7 +550,7 @@ Lemma sleaf_ok v o ho h n T D d h' n' T' :
   abs_obj ho = o → (∀ t ds, o ≠ OBlock t ds) →
   (∀ M p, M p = Some o → rep M (DPtr p) v) →
   (∃ bs, (∀ M, M n = Some o → enc_data M n (DPtr n) bs (n + 1)) ∧
-     valid_bytes bs ∧ Z.of_nat (List.length bs) ≤ obytes v) →
+     valid_bytes bs ∧ Z.of_nat #|bs| ≤ obytes v) →
   ocount v = 1 → 0 ≤ D → to_Z n + 1 < wB → fresh h n → tinv h n T D →
   sleaf o ho h n T = (d, h', n', T') → alloc_post v h n D d h' n' T'.
 Proof.
@@ -593,8 +593,8 @@ Lemma sallocs_ok l :
   (∀ M, ext M h' → Forall2 (rep M) ds l ∧
      Forall (bounded M (D + (to_Z n' - to_Z n))) ds ∧
      ∃ bs, enc_fields M n ds bs n' ∧ valid_bytes bs ∧
-       Z.of_nat (List.length bs) ≤ zsum (map obytes l)) ∧
-  List.length ds = List.length l.
+       Z.of_nat #|bs| ≤ zsum (map obytes l)) ∧
+  #|ds| = #|l|.
 Proof.
   induction l as [|v l IH]; intros A O h n T D ds h' n' T' D0 B F I P; cbn in P.
   - injection P as <- <- <- <-. cbn. split; [lia|]. split; [auto|]. split; [intros; lia|].
@@ -705,8 +705,8 @@ Proof.
            destruct (R M (ext_sub _ _ _ S1 Ex)) as (Rf & Bf & fbs & Ef & Vf & Lf).
            split; [econstructor; eassumption|].
            split; [eapply bnd_block; [exact Mn|exact Bf|lia]|].
-           set (size := of_Z (Z.of_nat (List.length (w :: ws)))).
-           assert (Hs : to_Z size = Z.of_nat (List.length (w :: ws))).
+           set (size := of_Z (Z.of_nat #|w :: ws|)).
+           assert (Hs : to_Z size = Z.of_nat #|w :: ws|).
            { unfold size. rewrite of_Z_spec Z.mod_small; [|reflexivity].
              rewrite wB_value. change (2 ^ 53) with 9007199254740992 in Ol. lia. }
            destruct (tok_block t size Ot ltac:(lia)) as (hbs & Eh & Vh & Lh).
@@ -757,7 +757,7 @@ Definition big_header (len nobj : int) : list char63 :=
 
 Lemma big_header_enc len nobj :
   header_enc (to_Z len) (to_Z nobj) (big_header len nobj) ∧ valid_bytes (big_header len nobj) ∧
-  List.length (big_header len nobj) = 32%nat.
+  #|big_header len nobj| = 32%nat.
 Proof.
   pose proof (to_Z_bound len). pose proof (to_Z_bound nobj).
   unfold big_header. split; [|split].
@@ -775,7 +775,7 @@ Lemma salloc_encodes v d h n T :
   oval_ok v → obytes v + 32 < wB → salloc v Leaf 0%uint63 Leaf = (d, h, n, T) →
   to_Z n ≤ ocount v ∧ Z.of_nat (odepth v) ≤ to_Z n ∧ rep (aget h) d v ∧
   (∀ k, aget h k ≠ None ↔ to_Z k < to_Z n) ∧
-  ∃ bs, encodes (aget h) d bs ∧ valid_bytes bs ∧ Z.of_nat (List.length bs) < wB.
+  ∃ bs, encodes (aget h) d bs ∧ valid_bytes bs ∧ Z.of_nat #|bs| < wB.
 Proof.
   intros O B P. pose proof (ocount_le_obytes v). pose proof (ocount_nonneg v).
   destruct (salloc_ok v O Leaf 0%uint63 Leaf 0 d h n T ltac:(lia)
@@ -790,8 +790,8 @@ Proof.
       exfalso. apply Hk. (rewrite F; [lia ..|]). rewrite gempty. reflexivity.
     - intros Hk. specialize (D k ltac:(lia)). destruct (get h k); [discriminate|contradiction]. }
   split; [lia|]. split; [lia|]. split; [exact Rv|]. split; [exact Dom|].
-  set (len := of_Z (Z.of_nat (List.length body))).
-  assert (Hl : to_Z len = Z.of_nat (List.length body)).
+  set (len := of_Z (Z.of_nat #|body|)).
+  assert (Hl : to_Z len = Z.of_nat #|body|).
   { unfold len. rewrite of_Z_spec Z.mod_small; [|reflexivity]. rewrite wB_value in B *. lia. }
   destruct (big_header_enc len n) as (He & Vh & Lh).
   exists (big_header len n ++ body). split; [|split].

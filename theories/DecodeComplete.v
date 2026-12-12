@@ -483,7 +483,7 @@ Section Complete.
 
   Lemma rep_tuple_inv d vs :
     rep M d (VBlock 0 vs) →
-    ∃ fs, tuple h (List.length vs) d = Some fs ∧ Forall2 (rep M) fs vs.
+    ∃ fs, tuple h #|vs| d = Some fs ∧ Forall2 (rep M) fs vs.
   Proof.
     intros R. destruct (rep_fields_inv d 0 vs R) as (fs & B & F).
     exists fs. split; [|exact F]. unfold tuple. rewrite B.
@@ -503,7 +503,7 @@ Section Complete.
   Qed.
 
   Lemma to_list_cat s t :
-    (Z.of_nat (List.length (to_list s ++ to_list t)) ≤ to_Z max_length)%Z →
+    (Z.of_nat #|to_list s ++ to_list t| ≤ to_Z max_length)%Z →
     to_list (cat s t) = to_list s ++ to_list t.
   Proof.
     intros L. rewrite cat_spec firstn_all2; [|reflexivity].
@@ -518,10 +518,10 @@ Section Complete.
       rewrite -(of_to_list acc) -(of_to_list s) E. reflexivity.
     - rewrite chunks_view_cons in E.
       pose proof (to_list_length s) as Ls.
-      assert (Lc : (Z.of_nat (List.length (to_list acc ++ to_list s')) ≤ to_Z max_length)%Z).
+      assert (Lc : (Z.of_nat #|to_list acc ++ to_list s'| ≤ to_Z max_length)%Z).
       { rewrite -E app_assoc length_app in Ls.
         apply Nat2Z.inj_le in Ls. (rewrite Z2Nat.id in Ls; [apply to_Z_bounded ..|]). lia. }
-      assert (Le : (length acc + length s' <=? max_length)).
+      assert (Le : (length acc + length s' ≤? max_length)).
       { apply/lebP. rewrite length_app in Lc.
         rewrite -(length_spec acc) -(length_spec s') Nat2Z.inj_add in Lc.
         rewrite -!to_Z_nat in Lc.
