@@ -90,6 +90,27 @@ directory. `EtaVo.eta_vo` does so with the body of a definition, eta-expanded
 by MetaRocq (`EtaExpand.eta_expand`): Rocq loads the file written and
 `rocqchk` accepts it.
 
+### The round trip of kernel values
+
+The decoder of kernel values (`Decode.v`) is proved sound (`DecodeCorrect.v`)
+and complete (`DecodeComplete.v`): it decodes every value from a heap that
+represents its encoding (`Kernel.v`), with fuel at least the depth of the
+encoding, and the decoding of the constructions and of the delta resolvers,
+memoized on their objects, keeps the memo consistent with the heap
+(`DecodeComplete.dec_library_complete`). The libraries decoded are those
+whose primitives and registered retroknowledge, encoded by their numbers, have
+numbers in range (`wf_compiled_library`).
+
+The writer of kernel values (`KernelWrite.v`) encodes a library, allocates the
+objects of its encoding in a heap, numbered in preorder, and marshals the heap
+(`MarshalWrite.v`). The bounds of the format (tags, sizes, strings, length) are
+checked on the encoding, and hold for Rocq's libraries
+(`KernelWrite.write_library_some`). The round trip: the parser reads back what
+the writer writes, and the decoder decodes the library from it, with the fuel
+that the checker gives it (`KernelWrite.write_library_dec`). The objects and
+the information of a library are left out of its encoding, and written as `0`:
+the segment written is not that of a .vo file that Rocq loads.
+
 ## vochk
 
 `vochk` checks the libraries of .vo files with MetaRocq's safe checker
