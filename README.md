@@ -103,13 +103,19 @@ numbers in range (`wf_compiled_library`).
 
 The writer of kernel values (`KernelWrite.v`) encodes a library, allocates the
 objects of its encoding in a heap, numbered in preorder, and marshals the heap
-(`MarshalWrite.v`). The bounds of the format (tags, sizes, strings, length) are
-checked on the encoding, and hold for Rocq's libraries
-(`KernelWrite.write_library_some`). The round trip: the parser reads back what
-the writer writes, and the decoder decodes the library from it, with the fuel
-that the checker gives it (`KernelWrite.write_library_dec`). The objects and
-the information of a library are left out of its encoding, and written as `0`:
-the segment written is not that of a .vo file that Rocq loads.
+(`MarshalWrite.v`). Equal objects are allocated once and shared: they are found
+in a hash table by their contents, the tag and the data of the fields of a
+block, so that sharing a block compares its fields and not the values they
+represent. Rocq's marshalling shares the objects that are physically equal: the
+writer shares at least as much, and does not write it byte for byte. The bounds
+of the format (tags, sizes, strings, length) are checked on the encoding, and
+hold for Rocq's libraries (`KernelWrite.write_library_some`). The round trip:
+the parser reads back what the writer writes, and the decoder decodes the
+library from it, with the fuel that the checker gives it
+(`KernelWrite.write_library_dec`), which the depth of the value does not
+exceed, shared as it is. The objects and the information of a library are left
+out of its encoding, and written as `0`: the segment written is not that of a
+.vo file that Rocq loads.
 
 ## vochk
 
