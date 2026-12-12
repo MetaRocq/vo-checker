@@ -29,7 +29,8 @@
 
 From Stdlib Require Import Bool ZArith Lia List Uint63 PrimString PrimStringAxioms.
 From MetaRocq.VoChecker Require Import Run IntMap Cursor Marshal MarshalCorrect MarshalComplete
-  MarshalWrite MarshalWriteCorrect OValue Kernel Decode DecodeCorrect DecodeComplete.
+  MarshalWrite MarshalWriteCorrect OValue Kernel Decode DecodeCorrect DecodeComplete Unicode.
+From Stdlib Require Import ssreflect ssrbool.
 Import ListNotations.
 
 Local Open Scope uint63_scope.
@@ -44,7 +45,7 @@ Definition data_eqb (a b : data) : bool :=
   | _, _ => false
   end.
 
-Fixpoint list_eqb {A} (f : A -> A -> bool) (l l' : list A) : bool :=
+Fixpoint list_eqb {A} (f : A → A → bool) (l l' : list A) : bool :=
   match l, l' with
   | [], [] => true
   | x :: l, y :: l' => f x y && list_eqb f l l'
@@ -73,7 +74,7 @@ Definition word_hash (w : word64) : int := mix (of_Z (hi32 w)) (of_Z (lo32 w)).
 (** The hash of an object, on 24 bits: the depth of the map of the buckets *)
 Definition obj_hash (o : obj) : int :=
   (match o with
-   | OBlock t fs => fold_left (fun h d => mix h (data_hash d)) fs (mix 1 t)
+   | OBlock t fs => fold_left (λ h d, mix h (data_hash d)) fs (mix 1 t)
    | OString s => fold_left mix s 2
    | ODouble w => mix 3 (word_hash w)
    | OInt64 w => mix 4 (word_hash w)
@@ -155,7 +156,7 @@ Proof.
   cbn [salloc sallocs]. destruct (salloc v h (n + 1) T) as [[[d h0] n0] T0].
   match goal with |- context [?F vs h0 n0 T0] =>
     lazymatch F with sallocs => fail | _ => idtac end;
-    assert (E : forall l h m T, F l h m T = sallocs l h m T); [|rewrite E; reflexivity] end.
+    assert (E : ∀ l h m T, F l h m T = sallocs l h m T); [|rewrite E; reflexivity] end.
   induction l as [|w ws IH]; intros h' m T'; [reflexivity|].
   cbn [sallocs]. destruct (salloc w h' m T') as [[[d' h1] n1] T1]. rewrite IH. reflexivity.
 Qed.
@@ -165,10 +166,11 @@ Qed.
 Definition word_okb (w : word64) : bool :=
   ((0 <=? hi32 w) && (hi32 w <? 4294967296) && (0 <=? lo32 w) && (lo32 w <? 4294967296))%Z.
 
-Lemma word_okb_spec w : word_okb w = true -> word_ok w.
+Lemma word_okb_spec w : word_okb w → word_ok w.
 Proof.
-  unfold word_okb, word_ok. intros H. repeat rewrite andb_true_iff in H.
-  rewrite !Z.leb_le, !Z.ltb_lt in H. lia.
+  rewrite /word_okb /word_ok.
+  move=> /andP [/andP [/andP [/Z.leb_spec0 ? /Z.ltb_spec0 ?] /Z.leb_spec0 ?] /Z.ltb_spec0 ?].
+  lia.
 Qed.
 
 (** The tags of the blocks are bytes and their sizes fit in 53 bits, the strings are
@@ -180,7 +182,7 @@ Fixpoint oval_ok (v : oval) : bool :=
   | VBlock tag fs =>
     (tag <? 256)%uint63 && (Z.of_nat (List.length fs) <? 2 ^ 53)%Z && forallb oval_ok fs
   | VString s =>
-    forallb (fun b => (b <? 256)%uint63) s && (Z.of_nat (List.length s) <=? 16777211)%Z
+    forallb (λ b, (b <? 256)%uint63) s && (Z.of_nat (List.length s) <=? 16777211)%Z
   | VDouble z | VInt64 z => word_okb z
   end.
 
@@ -221,168 +223,166 @@ Definition write_library (col : int) (c : compiled_library) : option (list strin
 (** ** The tokens *)
 
 Lemma tok_block (t n : int) :
-  to_Z t < 256 -> to_Z n < 2 ^ 53 ->
-  exists bs, token_enc (TBlock t n) bs /\ valid_bytes bs /\ (List.length bs <= 9)%nat.
+  to_Z t < 256 → to_Z n < 2 ^ 53 →
+  ∃ bs, token_enc (TBlock t n) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
 Proof.
-  intros Ht Hn. pose proof (to_Z_bounded t). pose proof (to_Z_bounded n).
+  intros Ht Hn. pose proof (to_Z_bound t). pose proof (to_Z_bound n).
   set (w := (n * 1024 + t)%uint63).
   assert (Hw : to_Z w = to_Z n * 1024 + to_Z t).
-  { unfold w. rewrite add_spec, mul_spec. change (to_Z 1024) with 1024.
-    rewrite (Z.mod_small (to_Z n * 1024)); rewrite wB_value in *; [|lia].
-    rewrite Z.mod_small; lia. }
+  { unfold w. rewrite add_spec mul_spec wB_value. change (to_Z 1024) with 1024.
+    rewrite (Z.mod_small (to_Z n * 1024)); [lia|]. rewrite Z.mod_small; lia. }
   exists (19%uint63 :: be_bytes 8 w). split; [|split].
   - apply enc_block64.
     + reflexivity.
     + apply be_bytes_length.
-    + rewrite be_bytes_small by (pows; lia). lia.
-    + rewrite be_bytes_small by (pows; lia). rewrite Hw.
-      rewrite Z.add_comm, (Z.mul_comm _ 1024).
-      change 1024 with (256 * 4). rewrite <- Z.mul_assoc, Z.mul_comm.
-      rewrite Z.mod_add by lia. rewrite Z.mod_small; lia.
-    + rewrite be_bytes_small by (pows; lia). rewrite Hw.
-      rewrite Z.div_add_l by lia. rewrite Z.div_small by lia. lia.
+    + (rewrite be_bytes_small; [(pows; lia) ..|]). lia.
+    + (rewrite be_bytes_small; [(pows; lia) ..|]). rewrite Hw.
+      rewrite Z.add_comm (Z.mul_comm _ 1024).
+      change 1024 with (256 * 4). rewrite -Z.mul_assoc Z.mul_comm.
+      (rewrite Z.mod_add; [lia ..|]). rewrite Z.mod_small; lia.
+    + (rewrite be_bytes_small; [(pows; lia) ..|]). rewrite Hw.
+      (rewrite Z.div_add_l; [lia ..|]). (rewrite Z.div_small; [lia ..|]). lia.
   - constructor; [cbn; lia|apply be_bytes_valid].
   - cbn [List.length]. rewrite be_bytes_length. lia.
 Qed.
 
 Lemma tok_string s :
-  valid_bytes s -> Z.of_nat (List.length s) <= 16777211 ->
-  exists bs, token_enc (TString s) (bs ++ s) /\ valid_bytes bs /\ (List.length bs <= 9)%nat.
+  valid_bytes s → Z.of_nat (List.length s) ≤ 16777211 →
+  ∃ bs, token_enc (TString s) (bs ++ s) ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
 Proof.
   intros V L. set (w := of_Z (Z.of_nat (List.length s))).
   assert (Hw : to_Z w = Z.of_nat (List.length s)).
-  { unfold w. rewrite of_Z_spec, wB_value. apply Z.mod_small. lia. }
+  { unfold w. rewrite of_Z_spec wB_value. apply Z.mod_small. lia. }
   exists (21%uint63 :: be_bytes 8 w). split; [|split].
   - cbn [app]. apply enc_string64.
     + reflexivity.
     + apply be_bytes_length.
-    + rewrite be_bytes_small by (pows; lia). lia.
-    + rewrite be_bytes_small by (pows; lia). lia.
+    + (rewrite be_bytes_small; [(pows; lia) ..|]). lia.
+    + (rewrite be_bytes_small; [(pows; lia) ..|]). lia.
   - constructor; [cbn; lia|apply be_bytes_valid].
   - cbn [List.length]. rewrite be_bytes_length. lia.
 Qed.
 
 Lemma tok_double w :
-  word_ok w -> exists bs, token_enc (TDouble w) bs /\ valid_bytes bs /\ (List.length bs <= 9)%nat.
+  word_ok w → ∃ bs, token_enc (TDouble w) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
 Proof.
   intros W. exists (11%uint63 :: word_bytes w). split; [|split].
-  - rewrite <- (word_bytes_inv w W) at 1. apply enc_double_big; [reflexivity|apply word_bytes_length].
+  - rewrite -{1}(word_bytes_inv w W). apply enc_double_big; [reflexivity|apply word_bytes_length].
   - constructor; [cbn; lia|apply word_bytes_valid].
   - cbn [List.length]. rewrite word_bytes_length. lia.
 Qed.
 
 Lemma tok_int64 w :
-  word_ok w -> exists bs, token_enc (TInt64 w) bs /\ valid_bytes bs /\ (List.length bs <= 12)%nat.
+  word_ok w → ∃ bs, token_enc (TInt64 w) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 12)%nat.
 Proof.
   intros W. exists ([25; 95; 106; 0]%uint63 ++ word_bytes w). split; [|split].
-  - rewrite <- (word_bytes_inv w W) at 1. cbn [app].
+  - rewrite -{1}(word_bytes_inv w W). cbn [app].
     apply enc_custom_int64;
       [right; reflexivity|reflexivity|reflexivity|reflexivity|apply word_bytes_length].
   - apply valid_bytes_app. split; [|apply word_bytes_valid].
     repeat (constructor; [cbn; lia|]); constructor.
-  - rewrite length_app, word_bytes_length. cbn. lia.
+  - rewrite length_app word_bytes_length. cbn. lia.
 Qed.
 
 Lemma tok_int i :
-  exists bs, token_enc (TInt i) bs /\ valid_bytes bs /\ (List.length bs <= 9)%nat.
+  ∃ bs, token_enc (TInt i) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
 Proof.
   destruct (int_bytes_enc i) as [E V]. exists (int_bytes i).
   split; [exact E|split; [exact V|apply int_bytes_short]].
 Qed.
 
 Lemma tok_shared (o : int) :
-  exists bs, token_enc (TShared o) bs /\ valid_bytes bs /\ (List.length bs <= 9)%nat.
+  ∃ bs, token_enc (TShared o) bs ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
 Proof.
   pose proof (to_Z_bound o). exists (20%uint63 :: be_bytes 8 o). split; [|split].
   - apply enc_shared64; [reflexivity|apply be_bytes_length|].
-    rewrite be_bytes_small by (pows; lia). reflexivity.
+    (rewrite be_bytes_small; [(pows; lia) ..|]). reflexivity.
   - constructor; [cbn; lia|apply be_bytes_valid].
   - cbn [List.length]. rewrite be_bytes_length. lia.
 Qed.
 
 (** A reference to the object [p], allocated before [n] *)
 Lemma shared_ok M (n p : int) :
-  to_Z p < to_Z n ->
-  exists bs, enc_data M n (DPtr p) bs n /\ valid_bytes bs /\ (List.length bs <= 9)%nat.
+  to_Z p < to_Z n →
+  ∃ bs, enc_data M n (DPtr p) bs n ∧ valid_bytes bs ∧ (List.length bs ≤ 9)%nat.
 Proof.
   intros L. pose proof (to_Z_bounded p). pose proof (to_Z_bounded n).
   destruct (tok_shared (n - p)) as (bs & E & V & Lb).
   assert (S1 : to_Z (n - p)%uint63 = to_Z n - to_Z p)
-    by (rewrite Uint63.sub_spec, Z.mod_small; lia).
+    by (rewrite Uint63.sub_spec Z.mod_small; lia).
   assert (S2 : (n - (n - p))%uint63 = p)
-    by (apply to_Z_inj; rewrite Uint63.sub_spec, S1, Z.mod_small; lia).
-  exists bs. split; [|split; assumption]. rewrite <- S2. apply enc_d_shared; [exact E|lia].
+    by (apply to_Z_inj; rewrite Uint63.sub_spec S1 Z.mod_small; lia).
+  exists bs. split; [|split; assumption]. rewrite -S2. apply enc_d_shared; [exact E|lia].
 Qed.
 
 (** ** The table, specified *)
 
-Lemma list_eqb_spec {A} (f : A -> A -> bool) :
-  (forall x y, f x y = true -> x = y) -> forall l l', list_eqb f l l' = true -> l = l'.
+Lemma list_eqb_spec {A} (f : A → A → bool) :
+  (∀ x y, f x y → x = y) → ∀ l l', list_eqb f l l' → l = l'.
 Proof.
   intros F. induction l as [|x l IH]; intros [|y l'] E; cbn in E; try discriminate;
     [reflexivity|].
-  apply andb_true_iff in E as [E1 E2]. f_equal; auto.
+  move/andP: E => [/F -> /IH ->]. reflexivity.
 Qed.
 
-Lemma data_eqb_spec a b : data_eqb a b = true -> a = b.
-Proof. destruct a, b; cbn; intros E; try discriminate; apply eqb_spec in E; subst; reflexivity. Qed.
+Lemma data_eqb_spec a b : data_eqb a b → a = b.
+Proof. destruct a, b; cbn; intros E; try discriminate; move/eqb_spec: E => ->; reflexivity. Qed.
 
-Lemma word_eqb_spec w w' : word_eqb w w' = true -> w = w'.
+Lemma word_eqb_spec w w' : word_eqb w w' → w = w'.
 Proof.
-  destruct w, w'. unfold word_eqb. cbn. rewrite andb_true_iff, !Z.eqb_eq. intros [-> ->].
+  destruct w, w'. rewrite /word_eqb /=. move=> /andP [/Z.eqb_spec -> /Z.eqb_spec ->].
   reflexivity.
 Qed.
 
-Lemma obj_eqb_spec o o' : obj_eqb o o' = true -> o = o'.
+Lemma obj_eqb_spec o o' : obj_eqb o o' → o = o'.
 Proof.
-  destruct o, o'; cbn; intros E; try discriminate.
-  - apply andb_true_iff in E as [E1 E2]. apply eqb_spec in E1.
-    apply (list_eqb_spec _ data_eqb_spec) in E2. subst. reflexivity.
-  - apply (list_eqb_spec _ (fun x y H => proj1 (eqb_spec x y) H)) in E. subst. reflexivity.
-  - apply word_eqb_spec in E. subst. reflexivity.
-  - apply word_eqb_spec in E. subst. reflexivity.
+  destruct o, o'; cbn; intros E; try discriminate; move: E.
+  - move=> /andP [/eqb_spec -> /(list_eqb_spec _ data_eqb_spec) ->]. reflexivity.
+  - move=> /(list_eqb_spec _ (λ x y, proj1 (eqb_spec x y))) ->. reflexivity.
+  - move=> /word_eqb_spec ->. reflexivity.
+  - move=> /word_eqb_spec ->. reflexivity.
 Qed.
 
 (** [o] is numbered [p] in the table [T] *)
-Definition tin (T : table) (o : obj) (p : int) : Prop := exists k, In (o, p) (bucket T k).
+Definition tin (T : table) (o : obj) (p : int) : Prop := ∃ k, In (o, p) (bucket T k).
 
-Lemma tin_empty o p : ~ tin Leaf o p.
+Lemma tin_empty o p : ¬ tin Leaf o p.
 Proof. intros [k I]. unfold bucket in I. rewrite gempty in I. destruct I. Qed.
 
-Lemma tfind_tin T o p : tfind T o = Some p -> tin T o p.
+Lemma tfind_tin T o p : tfind T o = Some p → tin T o p.
 Proof.
   unfold tfind. intros H. exists (obj_hash o). revert H.
   induction (bucket T (obj_hash o)) as [|[o' p'] l IH]; cbn; [discriminate|].
   destruct (obj_eqb o o') eqn:E.
-  - intros H. injection H as <-. apply obj_eqb_spec in E. subst. left. reflexivity.
+  - intros H. injection H as <-. move/obj_eqb_spec: E => ->. left. reflexivity.
   - intros H. right. auto.
 Qed.
 
-Lemma tin_tadd T o p o' p' : tin (tadd T o p) o' p' -> (o' = o /\ p' = p) \/ tin T o' p'.
+Lemma tin_tadd T o p o' p' : tin (tadd T o p) o' p' → (o' = o ∧ p' = p) ∨ tin T o' p'.
 Proof.
   unfold tin, tadd, bucket. intros [k I].
   destruct (k =? obj_hash o)%uint63 eqn:E.
-  - apply eqb_spec in E. subst k. rewrite gss in I. destruct I as [I|I].
+  - move/eqb_spec: E => E. subst k. rewrite gss in I. destruct I as [I|I].
     + injection I as -> ->. left. split; reflexivity.
     + right. exists (obj_hash o). exact I.
-  - apply eqb_false_spec in E. rewrite gso in I by congruence. right. exists k. exact I.
+  - move/eqb_false_spec: E => E. (rewrite gso in I; [congruence ..|]). right. exists k. exact I.
 Qed.
 
 (** ** The depth of the objects *)
 
 (** The paths from [d] in [M] go through at most [k] blocks that have fields *)
-Inductive bounded (M : int -> option obj) : Z -> data -> Prop :=
-| bnd_int k i : 0 <= k -> bounded M k (DInt i)
-| bnd_atom k t : 0 <= k -> bounded M k (DAtom t)
+Inductive bounded (M : int → option obj) : Z → data → Prop :=
+| bnd_int k i : 0 ≤ k → bounded M k (DInt i)
+| bnd_atom k t : 0 ≤ k → bounded M k (DAtom t)
 | bnd_block k k' p t ds :
-    M p = Some (OBlock t ds) -> Forall (bounded M k) ds -> 0 <= k < k' -> bounded M k' (DPtr p)
+    M p = Some (OBlock t ds) → Forall (bounded M k) ds → 0 ≤ k < k' → bounded M k' (DPtr p)
 | bnd_leaf k p o :
-    M p = Some o -> (forall t ds, o <> OBlock t ds) -> 0 <= k -> bounded M k (DPtr p).
+    M p = Some o → (∀ t ds, o ≠ OBlock t ds) → 0 ≤ k → bounded M k (DPtr p).
 
-Lemma bounded_nonneg M k d : bounded M k d -> 0 <= k.
+Lemma bounded_nonneg M k d : bounded M k d → 0 ≤ k.
 Proof. destruct 1; lia. Qed.
 
-Lemma bounded_mono M k k' d : bounded M k d -> k <= k' -> bounded M k' d.
+Lemma bounded_mono M k k' d : bounded M k d → k ≤ k' → bounded M k' d.
 Proof.
   intros B L. destruct B.
   - constructor. lia.
@@ -392,7 +392,7 @@ Proof.
 Qed.
 
 Lemma list_max_Z (l : list nat) k :
-  0 <= k -> Forall (fun x => Z.of_nat x <= k) l -> Z.of_nat (list_max l) <= k.
+  0 ≤ k → Forall (λ x, Z.of_nat x ≤ k) l → Z.of_nat (list_max l) ≤ k.
 Proof.
   intros K F. induction F as [|x l Hx F IH]; cbn [list_max fold_right]; [lia|].
   change (fold_right Init.Nat.max 0%nat l) with (list_max l). lia.
@@ -400,21 +400,21 @@ Qed.
 
 (** The depth of a value is at most the number of blocks on the paths of the heap
     that represents it *)
-Lemma rep_bounded M d v : rep M d v -> forall k, bounded M k d -> Z.of_nat (odepth v) <= k.
+Lemma rep_bounded M d v : rep M d v → ∀ k, bounded M k d → Z.of_nat (odepth v) ≤ k.
 Proof.
   revert d v.
-  apply (rep_ind' M (fun d v => forall k, bounded M k d -> Z.of_nat (odepth v) <= k)).
+  apply (rep_ind' M (λ d v, ∀ k, bounded M k d → Z.of_nat (odepth v) ≤ k)).
   - intros d k B. apply bounded_nonneg in B. cbn. lia.
   - intros i k B. apply bounded_nonneg in B. cbn. lia.
   - intros t k B. apply bounded_nonneg in B. cbn. lia.
   - intros p t fs vs G F k B. inversion B as [| |k0 k1 p1 t1 ds G' Fd K| k1 p1 o G' NB K];
       subst; rewrite G in G'.
     + injection G' as <- <-.
-      assert (Fv : Forall (fun v => Z.of_nat (odepth v) <= k0) vs).
+      assert (Fv : Forall (λ v, Z.of_nat (odepth v) ≤ k0) vs).
       { clear G B. induction F as [|d v fs vs [_ Hd] _ IH]; constructor;
           inversion Fd; subst; auto. }
       destruct vs as [|w ws]; [cbn; lia|].
-      cbn [odepth]. assert (Z.of_nat (list_max (map odepth (w :: ws))) <= k0); [|lia].
+      cbn [odepth]. assert (Z.of_nat (list_max (map odepth (w :: ws))) ≤ k0); [|lia].
       apply list_max_Z; [lia|]. apply Forall_map. exact Fv.
     + injection G' as <-. exfalso. eapply NB. reflexivity.
   - intros p s G k B. apply bounded_nonneg in B. cbn. lia.
@@ -424,10 +424,10 @@ Qed.
 
 (** ** Allocation, specified *)
 
-Lemma oval_ind' (P : oval -> Prop) :
-  P VAny -> (forall i, P (VInt i)) -> (forall t fs, Forall P fs -> P (VBlock t fs)) ->
-  (forall s, P (VString s)) -> (forall z, P (VDouble z)) -> (forall z, P (VInt64 z)) ->
-  forall v, P v.
+Lemma oval_ind' (P : oval → Prop) :
+  P VAny → (∀ i, P (VInt i)) → (∀ t fs, Forall P fs → P (VBlock t fs)) →
+  (∀ s, P (VString s)) → (∀ z, P (VDouble z)) → (∀ z, P (VInt64 z)) →
+  ∀ v, P v.
 Proof.
   intros Ha Hi Hb Hs Hd Hl. fix IH 1. intros [|i|t fs|s|z|z].
   - exact Ha.
@@ -438,53 +438,53 @@ Proof.
   - apply Hl.
 Qed.
 
-Lemma zsum_nonneg {A} (f : A -> Z) l : Forall (fun x => 0 <= f x) l -> 0 <= zsum (map f l).
+Lemma zsum_nonneg {A} (f : A → Z) l : Forall (λ x, 0 ≤ f x) l → 0 ≤ zsum (map f l).
 Proof. induction 1; cbn [map zsum]; lia. Qed.
 
-Lemma ocount_nonneg v : 0 <= ocount v.
+Lemma ocount_nonneg v : 0 ≤ ocount v.
 Proof.
   induction v using oval_ind'; cbn [ocount obytes]; try lia.
   destruct fs; [lia|]. pose proof (zsum_nonneg ocount (o :: fs) H). lia.
 Qed.
 
-Lemma obytes_ge9 v : 9 <= obytes v.
+Lemma obytes_ge9 v : 9 ≤ obytes v.
 Proof.
   induction v using oval_ind'; cbn [obytes]; try lia.
-  assert (0 <= zsum (map obytes fs)); [|lia].
+  assert (0 ≤ zsum (map obytes fs)); [|lia].
   apply zsum_nonneg. eapply Forall_impl; [|exact H]. cbn. intros. lia.
 Qed.
 
-Lemma ocount_le_obytes v : ocount v <= obytes v.
+Lemma ocount_le_obytes v : ocount v ≤ obytes v.
 Proof.
   induction v using oval_ind'; cbn [ocount obytes]; try lia.
   destruct fs as [|w fs]; [cbn [map zsum]; lia|].
-  assert (zsum (map ocount (w :: fs)) <= zsum (map obytes (w :: fs))); [|lia].
+  assert (zsum (map ocount (w :: fs)) ≤ zsum (map obytes (w :: fs))); [|lia].
   clear t. induction H; cbn [map zsum]; lia.
 Qed.
 
 (** [M] extends the heap [h] *)
-Definition ext (M : int -> option obj) (h : heap) : Prop :=
-  forall k o, aget h k = Some o -> M k = Some o.
+Definition ext (M : int → option obj) (h : heap) : Prop :=
+  ∀ k o, aget h k = Some o → M k = Some o.
 
 (** [h'] extends [h] *)
-Definition sub (h h' : heap) : Prop := forall k o, get h k = Some o -> get h' k = Some o.
+Definition sub (h h' : heap) : Prop := ∀ k o, get h k = Some o → get h' k = Some o.
 
 (** The objects of [h] are numbered below [n] *)
-Definition fresh (h : heap) (n : int) : Prop := forall k, to_Z n <= to_Z k -> get h k = None.
+Definition fresh (h : heap) (n : int) : Prop := ∀ k, to_Z n ≤ to_Z k → get h k = None.
 
 (** The objects of the table [T] are in the heap [h], numbered below [n], and the paths
     from them go through at most [D] blocks *)
 Definition tinv (h : heap) (n : int) (T : table) (D : Z) : Prop :=
-  forall o p, tin T o p ->
-    to_Z p < to_Z n /\ aget h p = Some o /\ forall M, ext M h -> bounded M D (DPtr p).
+  ∀ o p, tin T o p →
+    to_Z p < to_Z n ∧ aget h p = Some o ∧ ∀ M, ext M h → bounded M D (DPtr p).
 
-Lemma ext_sub M h h' : sub h h' -> ext M h' -> ext M h.
+Lemma ext_sub M h h' : sub h h' → ext M h' → ext M h.
 Proof.
   intros S E k o A. apply E. unfold aget in *. destruct (get h k) eqn:G; [|discriminate].
   rewrite (S _ _ G). exact A.
 Qed.
 
-Lemma aget_sub h h' k o : sub h h' -> aget h k = Some o -> aget h' k = Some o.
+Lemma aget_sub h h' k o : sub h h' → aget h k = Some o → aget h' k = Some o.
 Proof.
   intros S A. unfold aget in *. destruct (get h k) eqn:G; [|discriminate].
   rewrite (S _ _ G). exact A.
@@ -494,21 +494,21 @@ Lemma sub_refl h : sub h h.
 Proof. intros k o G. exact G. Qed.
 
 Lemma sub_frame h h' (n n' : int) :
-  fresh h n -> (forall k, ~ (to_Z n <= to_Z k < to_Z n') -> get h' k = get h k) -> sub h h'.
+  fresh h n → (∀ k, ¬ (to_Z n ≤ to_Z k < to_Z n') → get h' k = get h k) → sub h h'.
 Proof.
-  intros F E k o G. rewrite E; [exact G|]. intros [K _]. rewrite (F k K) in G. discriminate.
+  intros F E k o G. rewrite E; [|exact G]. intros [K _]. rewrite (F k K) in G. discriminate.
 Qed.
 
-Lemma sub_set h n o : get h n = None -> sub h (set h n o).
-Proof. intros N k o' G. rewrite gso; [exact G|]. intros E. subst k. congruence. Qed.
+Lemma sub_set h n o : get h n = None → sub h (set h n o).
+Proof. intros N k o' G. rewrite gso; [|exact G]. intros E. subst k. congruence. Qed.
 
 Lemma fresh_frame h h' (n n' : int) :
-  fresh h n -> to_Z n <= to_Z n' ->
-  (forall k, ~ (to_Z n <= to_Z k < to_Z n') -> get h' k = get h k) -> fresh h' n'.
-Proof. intros F L E k K. rewrite E by lia. apply F. lia. Qed.
+  fresh h n → to_Z n ≤ to_Z n' →
+  (∀ k, ¬ (to_Z n ≤ to_Z k < to_Z n') → get h' k = get h k) → fresh h' n'.
+Proof. intros F L E k K. (rewrite E; [lia ..|]). apply F. lia. Qed.
 
 Lemma tinv_mono h h' n n' T D D' :
-  tinv h n T D -> sub h h' -> to_Z n <= to_Z n' -> D <= D' -> tinv h' n' T D'.
+  tinv h n T D → sub h h' → to_Z n ≤ to_Z n' → D ≤ D' → tinv h' n' T D'.
 Proof.
   intros I S L L' o p Tn. destruct (I o p Tn) as (P & A & B). split; [lia|].
   split; [eapply aget_sub; eassumption|].
@@ -518,15 +518,14 @@ Qed.
 Lemma tinv_empty : tinv Leaf 0 Leaf 0.
 Proof. intros o p Tn. destruct (tin_empty o p Tn). Qed.
 
-Lemma int_neq (k n : int) : to_Z k <> to_Z n -> k <> n.
+Lemma int_neq (k n : int) : to_Z k ≠ to_Z n → k ≠ n.
 Proof. intros H ->. apply H. reflexivity. Qed.
 
 Lemma valid_of_forallb s :
-  forallb (fun b => (b <? 256)%uint63) s = true -> valid_bytes s.
+  forallb (λ b, (b <? 256)%uint63) s → valid_bytes s.
 Proof.
-  intros F. apply Forall_forall. intros b I. rewrite forallb_forall in F.
-  specialize (F b I). apply ltb_spec in F. pose proof (to_Z_bounded b).
-  change (to_Z 256) with 256 in F. lia.
+  move/forallb_forall=> F. apply/Forall_forall => b /F /ltbP Hb.
+  pose proof (to_Z_bounded b). change (to_Z 256) with 256 in Hb. lia.
 Qed.
 
 (** What the allocation of [v] in [h] from [n] on, with a table whose objects are
@@ -535,25 +534,25 @@ Qed.
     extension of [h'], the representation of [v], bounded likewise, and its marshalling *)
 Definition alloc_post (v : oval) (h : heap) (n : int) (D : Z)
   (d : data) (h' : heap) (n' : int) (T' : table) : Prop :=
-  to_Z n <= to_Z n' <= to_Z n + ocount v /\
-  (forall k, ~ (to_Z n <= to_Z k < to_Z n') -> get h' k = get h k) /\
-  (forall k, to_Z n <= to_Z k < to_Z n' -> get h' k <> None) /\
-  tinv h' n' T' (D + (to_Z n' - to_Z n)) /\
-  (forall M, ext M h' -> rep M d v /\ bounded M (D + (to_Z n' - to_Z n)) d /\
-     exists bs, enc_data M n d bs n' /\ valid_bytes bs /\ Z.of_nat (List.length bs) <= obytes v).
+  to_Z n ≤ to_Z n' ≤ to_Z n + ocount v ∧
+  (∀ k, ¬ (to_Z n ≤ to_Z k < to_Z n') → get h' k = get h k) ∧
+  (∀ k, to_Z n ≤ to_Z k < to_Z n' → get h' k ≠ None) ∧
+  tinv h' n' T' (D + (to_Z n' - to_Z n)) ∧
+  (∀ M, ext M h' → rep M d v ∧ bounded M (D + (to_Z n' - to_Z n)) d ∧
+     ∃ bs, enc_data M n d bs n' ∧ valid_bytes bs ∧ Z.of_nat (List.length bs) ≤ obytes v).
 
 Definition alloc_ok (v : oval) : Prop :=
-  oval_ok v = true -> forall h n T D d h' n' T',
-  0 <= D -> to_Z n + ocount v < wB -> fresh h n -> tinv h n T D ->
-  salloc v h n T = (d, h', n', T') -> alloc_post v h n D d h' n' T'.
+  oval_ok v → ∀ h n T D d h' n' T',
+  0 ≤ D → to_Z n + ocount v < wB → fresh h n → tinv h n T D →
+  salloc v h n T = (d, h', n', T') → alloc_post v h n D d h' n' T'.
 
 Lemma sleaf_ok v o ho h n T D d h' n' T' :
-  abs_obj ho = o -> (forall t ds, o <> OBlock t ds) ->
-  (forall M p, M p = Some o -> rep M (DPtr p) v) ->
-  (exists bs, (forall M, M n = Some o -> enc_data M n (DPtr n) bs (n + 1)) /\
-     valid_bytes bs /\ Z.of_nat (List.length bs) <= obytes v) ->
-  ocount v = 1 -> 0 <= D -> to_Z n + 1 < wB -> fresh h n -> tinv h n T D ->
-  sleaf o ho h n T = (d, h', n', T') -> alloc_post v h n D d h' n' T'.
+  abs_obj ho = o → (∀ t ds, o ≠ OBlock t ds) →
+  (∀ M p, M p = Some o → rep M (DPtr p) v) →
+  (∃ bs, (∀ M, M n = Some o → enc_data M n (DPtr n) bs (n + 1)) ∧
+     valid_bytes bs ∧ Z.of_nat (List.length bs) ≤ obytes v) →
+  ocount v = 1 → 0 ≤ D → to_Z n + 1 < wB → fresh h n → tinv h n T D →
+  sleaf o ho h n T = (d, h', n', T') → alloc_post v h n D d h' n' T'.
 Proof.
   intros Ho NB R Enc C1 D0 B F I P. pose proof (obytes_ge9 v).
   unfold sleaf in P. unfold alloc_post. rewrite C1.
@@ -571,7 +570,7 @@ Proof.
     assert (An : aget (set h n ho) n = Some o)
       by (unfold aget; rewrite gss; cbn [option_map]; rewrite Ho; reflexivity).
     split; [lia|]. split; [|split; [|split]].
-    + intros k K. rewrite gso by (apply int_neq; lia). reflexivity.
+    + intros k K. (rewrite gso; [(apply int_neq; lia) ..|]). reflexivity.
     + intros k K. assert (k = n) as -> by (apply to_Z_inj; lia). rewrite gss. discriminate.
     + intros o' p' Tn. apply tin_tadd in Tn as [[-> ->]|Tn].
       * split; [lia|]. split; [exact An|]. intros M E.
@@ -584,17 +583,17 @@ Proof.
 Qed.
 
 Lemma sallocs_ok l :
-  Forall alloc_ok l -> forallb oval_ok l = true -> forall h n T D ds h' n' T',
-  0 <= D -> to_Z n + zsum (map ocount l) < wB -> fresh h n -> tinv h n T D ->
-  sallocs l h n T = (ds, h', n', T') ->
-  to_Z n <= to_Z n' <= to_Z n + zsum (map ocount l) /\
-  (forall k, ~ (to_Z n <= to_Z k < to_Z n') -> get h' k = get h k) /\
-  (forall k, to_Z n <= to_Z k < to_Z n' -> get h' k <> None) /\
-  tinv h' n' T' (D + (to_Z n' - to_Z n)) /\
-  (forall M, ext M h' -> Forall2 (rep M) ds l /\
-     Forall (bounded M (D + (to_Z n' - to_Z n))) ds /\
-     exists bs, enc_fields M n ds bs n' /\ valid_bytes bs /\
-       Z.of_nat (List.length bs) <= zsum (map obytes l)) /\
+  Forall alloc_ok l → forallb oval_ok l → ∀ h n T D ds h' n' T',
+  0 ≤ D → to_Z n + zsum (map ocount l) < wB → fresh h n → tinv h n T D →
+  sallocs l h n T = (ds, h', n', T') →
+  to_Z n ≤ to_Z n' ≤ to_Z n + zsum (map ocount l) ∧
+  (∀ k, ¬ (to_Z n ≤ to_Z k < to_Z n') → get h' k = get h k) ∧
+  (∀ k, to_Z n ≤ to_Z k < to_Z n' → get h' k ≠ None) ∧
+  tinv h' n' T' (D + (to_Z n' - to_Z n)) ∧
+  (∀ M, ext M h' → Forall2 (rep M) ds l ∧
+     Forall (bounded M (D + (to_Z n' - to_Z n))) ds ∧
+     ∃ bs, enc_fields M n ds bs n' ∧ valid_bytes bs ∧
+       Z.of_nat (List.length bs) ≤ zsum (map obytes l)) ∧
   List.length ds = List.length l.
 Proof.
   induction l as [|v l IH]; intros A O h n T D ds h' n' T' D0 B F I P; cbn in P.
@@ -602,12 +601,12 @@ Proof.
     split; [eapply tinv_mono; [exact I|apply sub_refl|lia|lia]|]. split; [|reflexivity].
     intros M _. split; [constructor|]. split; [constructor|].
     exists []. split; [constructor|]. split; [constructor|cbn; lia].
-  - inversion A as [|? ? Av Al]; subst. cbn [forallb] in O. apply andb_true_iff in O as [Ov Ol].
+  - inversion A as [|? ? Av Al]; subst. cbn [forallb] in O. move/andP: O => [Ov Ol].
     destruct (salloc v h n T) as [[[d h1] n1] T1] eqn:Pv.
     destruct (sallocs l h1 n1 T1) as [[[ds1 h2] n2] T2] eqn:Pl.
     injection P as <- <- <- <-. cbn [map zsum] in *.
     pose proof (ocount_nonneg v).
-    assert (Zl : 0 <= zsum (map ocount l))
+    assert (Zl : 0 ≤ zsum (map ocount l))
       by (apply zsum_nonneg, Forall_forall; intros; apply ocount_nonneg).
     destruct (Av Ov h n T D d h1 n1 T1 D0 ltac:(lia) F I Pv) as (E1 & F1 & Dm1 & I1 & R1).
     assert (Fh1 : fresh h1 n1) by (eapply fresh_frame; [exact F|lia|exact F1]).
@@ -615,9 +614,9 @@ Proof.
                 Fh1 I1 Pl) as (E2 & F2 & Dm2 & I2 & R2 & L2).
     assert (S12 : sub h1 h2) by (eapply sub_frame; [exact Fh1|exact F2]).
     split; [lia|]. split; [|split; [|split; [|split]]].
-    + intros k K. rewrite F2 by lia. apply F1. lia.
+    + intros k K. (rewrite F2; [lia ..|]). apply F1. lia.
     + intros k K. destruct (Z.lt_ge_cases (to_Z k) (to_Z n1)).
-      * rewrite F2 by lia. apply Dm1. lia.
+      * (rewrite F2; [lia ..|]). apply Dm1. lia.
       * apply Dm2. lia.
     + replace (D + (to_Z n2 - to_Z n)) with (D + (to_Z n1 - to_Z n) + (to_Z n2 - to_Z n1))
         by lia. exact I2.
@@ -648,8 +647,8 @@ Proof.
     intros M _. split; [constructor|]. split; [constructor; lia|].
     destruct (tok_int i) as (bs & E & V & L).
     exists bs. split; [constructor; exact E|]. split; [exact V|cbn [obytes]; lia].
-  - cbn [oval_ok] in O. apply andb_true_iff in O as [O Of]. apply andb_true_iff in O as [Ot Ol].
-    apply ltb_spec in Ot. apply Z.ltb_lt in Ol. change (to_Z 256) with 256 in Ot.
+  - cbn [oval_ok] in O. move/andP: O => [/andP [/ltbP Ot /Z.ltb_spec0 Ol] Of].
+    change (to_Z 256) with 256 in Ot.
     destruct fs as [|w ws].
     + cbn [salloc] in P. injection P as <- <- <- <-. cbn [ocount] in *.
       split; [lia|]. split; [auto|]. split; [intros; lia|].
@@ -660,7 +659,7 @@ Proof.
     + rewrite salloc_block in P.
       destruct (sallocs (w :: ws) h (n + 1) T) as [[[ds h1] n1] T1] eqn:Ps.
       cbn [ocount] in B |- *.
-      assert (S0 : 0 <= zsum (map ocount (w :: ws)))
+      assert (S0 : 0 ≤ zsum (map ocount (w :: ws)))
         by (apply zsum_nonneg, Forall_forall; intros; apply ocount_nonneg).
       assert (Sn : to_Z (n + 1)%uint63 = to_Z n + 1) by (apply succ_spec; lia).
       pose proof (obytes_ge9 (VBlock t (w :: ws))) as O9.
@@ -668,13 +667,13 @@ Proof.
                   ltac:(intros k K; apply F; lia)
                   ltac:(eapply tinv_mono; [exact I|apply sub_refl|lia|lia]) Ps)
         as (E & Fr & Dm & I1 & R & L).
-      assert (Hn1 : get h1 n = None) by (rewrite Fr by lia; apply F; lia).
+      assert (Hn1 : get h1 n = None) by ((rewrite Fr; [lia ..|]); apply F; lia).
       destruct (if (n1 =? n + 1)%uint63 then tfind T1 (OBlock t ds) else None)
         as [p|] eqn:Fd.
       * destruct (n1 =? n + 1)%uint63 eqn:En; [|discriminate].
-        apply eqb_spec in En. subst n1. injection P as <- <- <- <-.
+        move/eqb_spec: En => En. subst n1. injection P as <- <- <- <-.
         destruct (I1 _ _ (tfind_tin _ _ _ Fd)) as (Lp & Ap & Bp).
-        assert (Ne : forall q o, aget h1 q = Some o -> to_Z q <> to_Z n).
+        assert (Ne : ∀ q o, aget h1 q = Some o → to_Z q ≠ to_Z n).
         { intros q o Aq Eq. apply to_Z_inj in Eq. subst q. unfold aget in Aq.
           rewrite Hn1 in Aq. discriminate. }
         pose proof (Ne _ _ Ap).
@@ -693,10 +692,10 @@ Proof.
           by (unfold aget; rewrite gss; reflexivity).
         assert (S1 : sub h1 (set h1 n (OBlock t ds))) by (apply sub_set, Hn1).
         split; [lia|]. split; [|split; [|split]].
-        -- intros k K. rewrite gso by (apply int_neq; lia). apply Fr. lia.
+        -- intros k K. (rewrite gso; [(apply int_neq; lia) ..|]). apply Fr. lia.
         -- intros k K. destruct (Z.eq_dec (to_Z k) (to_Z n)) as [Ek|Ek].
            ++ apply to_Z_inj in Ek. subst k. rewrite gss. discriminate.
-           ++ rewrite gso by (apply int_neq; lia). apply Dm. lia.
+           ++ (rewrite gso; [(apply int_neq; lia) ..|]). apply Dm. lia.
         -- intros o' p' Tn. apply tin_tadd in Tn as [[-> ->]|Tn].
            ++ split; [lia|]. split; [exact An|]. intros M Ex.
               destruct (R M (ext_sub _ _ _ S1 Ex)) as (_ & Bf & _).
@@ -708,20 +707,19 @@ Proof.
            split; [eapply bnd_block; [exact Mn|exact Bf|lia]|].
            set (size := of_Z (Z.of_nat (List.length (w :: ws)))).
            assert (Hs : to_Z size = Z.of_nat (List.length (w :: ws))).
-           { unfold size. rewrite of_Z_spec, Z.mod_small; [reflexivity|].
+           { unfold size. rewrite of_Z_spec Z.mod_small; [|reflexivity].
              rewrite wB_value. change (2 ^ 53) with 9007199254740992 in Ol. lia. }
            destruct (tok_block t size Ot ltac:(lia)) as (hbs & Eh & Vh & Lh).
            exists (hbs ++ fbs). split; [|split].
            ++ eapply enc_d_block; [exact Eh| |exact Mn| |lia|exact Ef].
               ** rewrite Hs. cbn [List.length]. lia.
-              ** rewrite L. apply Nat2Z.inj. rewrite <- to_Z_nat, Hs. reflexivity.
+              ** rewrite L. apply Nat2Z.inj. rewrite -to_Z_nat Hs. reflexivity.
            ++ apply valid_bytes_app. split; assumption.
            ++ rewrite length_app. cbn [obytes]. lia.
-  - cbn [oval_ok] in O. apply andb_true_iff in O as [Os Ol]. apply Z.leb_le in Ol.
+  - cbn [oval_ok] in O. move/andP: O => [Os /Z.leb_spec0 Ol].
     pose proof (valid_of_forallb s Os) as V. cbn [salloc] in P. cbn [ocount] in B.
     apply (sleaf_ok _ (OString s) (OString [of_list s]) h n T D d h' n' T'); try assumption.
-    + cbn [abs_obj]. rewrite chunks_view_cons, chunks_view_nil, app_nil_r, to_list_of_list
-        by assumption. reflexivity.
+    + cbn [abs_obj]. (rewrite chunks_view_cons chunks_view_nil app_nil_r to_list_of_list; [assumption ..|]). reflexivity.
     + discriminate.
     + intros M p G. apply rep_string. exact G.
     + destruct (tok_string s V Ol) as (pre & Et & Vp & Lp). exists (pre ++ s). split; [|split].
@@ -758,71 +756,71 @@ Definition big_header (len nobj : int) : list char63 :=
   be_bytes 8 0.
 
 Lemma big_header_enc len nobj :
-  header_enc (to_Z len) (to_Z nobj) (big_header len nobj) /\ valid_bytes (big_header len nobj) /\
+  header_enc (to_Z len) (to_Z nobj) (big_header len nobj) ∧ valid_bytes (big_header len nobj) ∧
   List.length (big_header len nobj) = 32%nat.
 Proof.
-  pose proof (to_Z_bounded len). pose proof (to_Z_bounded nobj). rewrite wB_value in *.
+  pose proof (to_Z_bound len). pose proof (to_Z_bound nobj).
   unfold big_header. split; [|split].
   - right. exists (be_bytes 4 2224400063), [0; 0; 0; 0]%uint63, (be_bytes 8 len),
       (be_bytes 8 nobj), (be_bytes 8 0). rewrite !be_bytes_length.
-    repeat split. all: rewrite be_bytes_small by (pows; lia); reflexivity.
+    repeat split. all: (rewrite be_bytes_small; [(pows; lia) ..|]); reflexivity.
   - repeat (apply valid_bytes_app; split); try apply be_bytes_valid.
     repeat (constructor; [cbn; lia|]); constructor.
-  - rewrite !length_app, !be_bytes_length. reflexivity.
+  - rewrite !length_app !be_bytes_length. reflexivity.
 Qed.
 
 (** ** The marshalling of an OCaml value *)
 
 Lemma salloc_encodes v d h n T :
-  oval_ok v = true -> obytes v + 32 < wB -> salloc v Leaf 0%uint63 Leaf = (d, h, n, T) ->
-  to_Z n <= ocount v /\ Z.of_nat (odepth v) <= to_Z n /\ rep (aget h) d v /\
-  (forall k, aget h k <> None <-> to_Z k < to_Z n) /\
-  exists bs, encodes (aget h) d bs /\ valid_bytes bs /\ Z.of_nat (List.length bs) < wB.
+  oval_ok v → obytes v + 32 < wB → salloc v Leaf 0%uint63 Leaf = (d, h, n, T) →
+  to_Z n ≤ ocount v ∧ Z.of_nat (odepth v) ≤ to_Z n ∧ rep (aget h) d v ∧
+  (∀ k, aget h k ≠ None ↔ to_Z k < to_Z n) ∧
+  ∃ bs, encodes (aget h) d bs ∧ valid_bytes bs ∧ Z.of_nat (List.length bs) < wB.
 Proof.
   intros O B P. pose proof (ocount_le_obytes v). pose proof (ocount_nonneg v).
   destruct (salloc_ok v O Leaf 0%uint63 Leaf 0 d h n T ltac:(lia)
               ltac:(change (to_Z 0) with 0; lia) ltac:(intros k _; apply gempty) tinv_empty P)
     as (E & F & D & _ & R).
   change (to_Z 0%uint63) with 0 in *.
-  destruct (R (aget h) (fun k o A => A)) as (Rv & Bv & body & Ed & Vb & Lb).
+  destruct (R (aget h) (λ k o A, A)) as (Rv & Bv & body & Ed & Vb & Lb).
   pose proof (rep_bounded _ _ _ Rv _ Bv).
-  assert (Dom : forall k, aget h k <> None <-> to_Z k < to_Z n).
+  assert (Dom : ∀ k, aget h k ≠ None ↔ to_Z k < to_Z n).
   { intros k. pose proof (to_Z_bounded k). unfold aget. split.
     - intros Hk. destruct (Z.lt_ge_cases (to_Z k) (to_Z n)) as [|G]; [assumption|].
-      exfalso. apply Hk. rewrite F by lia. rewrite gempty. reflexivity.
+      exfalso. apply Hk. (rewrite F; [lia ..|]). rewrite gempty. reflexivity.
     - intros Hk. specialize (D k ltac:(lia)). destruct (get h k); [discriminate|contradiction]. }
   split; [lia|]. split; [lia|]. split; [exact Rv|]. split; [exact Dom|].
   set (len := of_Z (Z.of_nat (List.length body))).
   assert (Hl : to_Z len = Z.of_nat (List.length body)).
-  { unfold len. rewrite of_Z_spec, Z.mod_small; [reflexivity|]. rewrite wB_value in *. lia. }
+  { unfold len. rewrite of_Z_spec Z.mod_small; [|reflexivity]. rewrite wB_value in B *. lia. }
   destruct (big_header_enc len n) as (He & Vh & Lh).
   exists (big_header len n ++ body). split; [|split].
   - exists (big_header len n), body, n. split; [reflexivity|].
-    split; [rewrite <- Hl; exact He|]. split; [exact Ed|exact Dom].
+    split; [rewrite -Hl; exact He|]. split; [exact Ed|exact Dom].
   - apply valid_bytes_app. split; assumption.
-  - rewrite length_app, Lh. lia.
+  - rewrite length_app Lh. lia.
 Qed.
 
-Lemma rep_ext M M' d v : (forall k, M k = M' k) -> rep M d v -> rep M' d v.
+Lemma rep_ext M M' d v : (∀ k, M k = M' k) → rep M d v → rep M' d v.
 Proof.
-  intros E. revert d v. apply (rep_ind' M (fun d v => rep M' d v)).
+  intros E. revert d v. apply (rep_ind' M (λ d v, rep M' d v)).
   - intros; constructor.
   - intros; constructor.
   - intros; constructor.
-  - intros p tag fs vs G F. apply rep_block with fs; [rewrite <- E; exact G|].
+  - intros p tag fs vs G F. apply rep_block with fs; [rewrite -E; exact G|].
     eapply Forall2_impl; [|exact F]. intros a b [_ Hb]. exact Hb.
-  - intros p s G. apply rep_string. rewrite <- E. exact G.
-  - intros p z G. apply rep_double. rewrite <- E. exact G.
-  - intros p z G. apply rep_int64. rewrite <- E. exact G.
+  - intros p s G. apply rep_string. rewrite -E. exact G.
+  - intros p z G. apply rep_double. rewrite -E. exact G.
+  - intros p z G. apply rep_int64. rewrite -E. exact G.
 Qed.
 
 (** The writer writes an OCaml value whose bounds hold *)
 Theorem write_oval_some col v :
-  oval_ok v = true -> obytes v + 32 < wB -> exists out, write_oval col v = Some out.
+  oval_ok v → obytes v + 32 < wB → ∃ out, write_oval col v = Some out.
 Proof.
-  intros O B. unfold write_oval. rewrite O. apply Z.ltb_lt in B. rewrite B. cbn [andb].
+  move=> O B. have B' : (obytes v + 32 <? wB) by apply/Z.ltb_spec0.
+  rewrite /write_oval O B' /=.
   destruct (salloc v Leaf 0%uint63 Leaf) as [[[d h] n] T] eqn:P.
-  apply Z.ltb_lt in B.
   destruct (salloc_encodes v d h n T O B P) as (En & Dn & Rv & Dom & bs & Enc & V & L).
   destruct (write_encodes col h d n bs Enc V L Dom) as (out & W & _). exists out. exact W.
 Qed.
@@ -830,12 +828,12 @@ Qed.
 (** The parser reads back what the writer writes: a heap that represents the value, with
     at most as many objects as the value, and at least as many as its depth *)
 Theorem write_oval_parse col v out :
-  write_oval col v = Some out ->
-  exists root h n, parse (of_chunks out) = Some (root, h, n) /\ rep (aget h) root v /\
-    to_Z n <= ocount v /\ Z.of_nat (odepth v) <= to_Z n.
+  write_oval col v = Some out →
+  ∃ root h n, parse (of_chunks out) = Some (root, h, n) ∧ rep (aget h) root v ∧
+    to_Z n ≤ ocount v ∧ Z.of_nat (odepth v) ≤ to_Z n.
 Proof.
   unfold write_oval. destruct (oval_ok v && (obytes v + 32 <? wB)) eqn:C; [|discriminate].
-  apply andb_true_iff in C as [O B]. apply Z.ltb_lt in B.
+  move/andP: C => [O /Z.ltb_spec0 B].
   destruct (salloc v Leaf 0%uint63 Leaf) as [[[d h] n] T] eqn:P. intros W.
   destruct (salloc_encodes v d h n T O B P) as (En & Dn & Rv & Dom & bs & Enc & V & L).
   destruct (write_encodes col h d n bs Enc V L Dom) as (out' & W' & Enc' & Lo).
@@ -844,8 +842,8 @@ Proof.
   { rewrite view_of_chunks. exact Enc'. }
   { rewrite view_of_chunks. lia. }
   assert (n' = n) as ->.
-  { apply (domain_unique (fun k => aget h k <> None)); [|exact Dom].
-    intros k. rewrite <- Eh. apply (parse_domain _ _ _ _ P'). }
+  { apply (domain_unique (λ k, aget h k ≠ None)); [|exact Dom].
+    intros k. rewrite -Eh. apply (parse_domain _ _ _ _ P'). }
   exists d, h', n. split; [exact P'|]. split; [|split; [exact En|exact Dn]].
   apply (rep_ext (aget h)); [intros k; symmetry; apply Eh|exact Rv].
 Qed.
@@ -855,31 +853,31 @@ Qed.
 Lemma heap_fuel_spec n : heap_fuel n = S (Z.to_nat (to_Z n)).
 Proof.
   unfold heap_fuel.
-  enough (H : forall s, run fuel_step fuel_measure fuel_step_decreases s =
+  enough (H : ∀ s, run fuel_step fuel_measure fuel_step_decreases s =
                         (snd s + Z.to_nat (to_Z (fst s)))%nat) by (rewrite H; cbn [fst snd]; lia).
   apply (run_ind fuel_step fuel_measure fuel_step_decreases
-           (fun s r => r = (snd s + Z.to_nat (to_Z (fst s)))%nat)).
+           (λ s r, r = (snd s + Z.to_nat (to_Z (fst s)))%nat)).
   - intros [i acc] r E. unfold fuel_step in E. destruct (i =? 0)%uint63 eqn:Z; [|discriminate].
-    injection E as <-. apply eqb_correct in Z. subst i. cbn. lia.
+    injection E as <-. move/eqb_spec: Z => ->. cbn. lia.
   - intros [i acc] s' E IH. unfold fuel_step in E. destruct (i =? 0)%uint63 eqn:Z; [discriminate|].
     injection E as <-. rewrite IH. cbn [fst snd].
-    assert (to_Z i <> 0) by (intros H; apply eqb_false_spec in Z; apply Z, to_Z_inj, H).
+    move/eqb_false_spec: Z => Z. assert (to_Z i ≠ 0) by (intros H; apply Z, to_Z_inj, H).
     pose proof (to_Z_bounded i).
-    rewrite Uint63.sub_spec, to_Z_1, Z.mod_small by lia. lia.
+    (rewrite Uint63.sub_spec to_Z_1 Z.mod_small; [lia ..|]). lia.
 Qed.
 
 (** The writer writes a library whose bounds hold *)
 Theorem write_library_some col c :
-  oval_ok (enc_library c) = true -> obytes (enc_library c) + 32 < wB ->
-  exists out, write_library col c = Some out.
+  oval_ok (enc_library c) → obytes (enc_library c) + 32 < wB →
+  ∃ out, write_library col c = Some out.
 Proof. apply write_oval_some. Qed.
 
 (** The round trip: the parser reads back what the writer writes, and the decoder
     decodes the library from it, with the fuel that the checker gives it *)
 Theorem write_library_dec col c out :
-  wf_compiled_library c -> write_library col c = Some out ->
-  exists root h n, parse (of_chunks out) = Some (root, h, n) /\
-    exists m, dec_library h (heap_fuel n) root empty_memo = Some (c, m).
+  wf_compiled_library c → write_library col c = Some out →
+  ∃ root h n, parse (of_chunks out) = Some (root, h, n) ∧
+    ∃ m, dec_library h (heap_fuel n) root empty_memo = Some (c, m).
 Proof.
   intros W Wr. destruct (write_oval_parse col _ out Wr) as (root & h & n & P & R & En & Dn).
   exists root, h, n. split; [exact P|].
